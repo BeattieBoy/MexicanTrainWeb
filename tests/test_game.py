@@ -1,0 +1,251 @@
+import json
+import os
+import random
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from game import (CHOICES, DEFAULT_RULES, SETS, Game, RuleError, auto_hand, bot_step,
+                  ends, full_set, is_double, tile)
+
+
+def rigged(rules=None, hands=(), engine=12, boneyard=(), round_no=0, lay=None):
+    g = Game("TEST", "p0", dict(rules or {}))
+    for i in range(len(hands)):
+        g.add_player("p%d" % i, "P%d" % i)
+    g.start()
+    g.round, g.engine = round_no, engine
+    g.turn = g.turn_no = 0
+    for p, h in zip(g.players, hands):
+        p["hand"] = [tile(*t) for t in h]
+    g.boneyard = [tile(*t) for t in boneyard]
+    for ti, chain in (lay or {}).items():
+        put(g, ti, *chain)
+    g.begin_turn()
+    return g
+
+
+def put(g, ti, *tiles):
+    """Lay a chain directly on a train."""
+    for a, b in tiles:
+        nodes = g.trains[ti]["nodes"]
+        nodes.append({"tile": tile(a, b), "in": a, "out": b, "parent": len(nodes) - 1})
+
+
+def targets(g):
+    return {(ends(t), ti) for t, ti, _ in g.legal()}
+
+
+class Rules(unittest.TestCase):
+    def test_must_match_and_turn_order(self):
+        g = rigged({}, [[(12, 3), (4, 5)], [(12, 1), (0, 1)]], boneyard=[(7, 7)])
+        with self.assertRaises(RuleError):
+            g.play(1, tile(12, 1), 1, -1)
+        with self.assertRaises(RuleError):
+            g.play(0, tile(4, 5), 0, -1)
+        with self.assertRaises(RuleError):
+            g.draw(0)                               # holds a playable tile
+        g.play(0, tile(12, 3), 0, -1)
+        self.assertEqual(g.turn, 1)
+
+    def test_mexican_opening_modes(self):
+        for mode, first_lap, second_lap, round2 in (
+                ("start", True, True, True), ("lap", False, True, False),
+                ("round2", False, False, True)):
+            g = rigged({"mexicanOpens": mode}, [[(12, 3), (4, 5)], [(12, 1), (0, 1)]])
+            self.assertEqual(g.mexican_open(), first_lap, mode)
+            g.turn_no = 2
+            self.assertEqual(g.mexican_open(), second_lap, mode)
+            g.turn_no, g.round = 0, 1
+            self.assertEqual(g.mexican_open(), round2, mode)
+
+    def test_failed_draw_opens_train_and_own_play_closes_it(self):
+        g = rigged({}, [[(1, 2), (4, 5)], [(12, 1), (0, 1)]], boneyard=[(12, 6), (3, 3)])
+        g.draw(0)
+        self.assertTrue(g.trains[0]["open"])
+        self.assertEqual(g.turn, 1)
+        self.assertIn(((1, 12), 0), targets(g))     # rival may now use train 0
+        g.play(1, tile(12, 1), 1, -1)
+        g.draw(0)
+        g.play(0, tile(12, 6), 0, -1)
+        self.assertFalse(g.trains[0]["open"])
+
+    def test_double_must_be_covered_even_on_a_closed_train(self):
+        g = rigged({}, [[(5, 5), (0, 1), (0, 2)], [(5, 7), (12, 1), (0, 3)]],
+                   boneyard=[(8, 8), (3, 4)])
+        put(g, 0, (12, 5))
+        g.play(0, tile(5, 5), 0, 0)
+        self.assertEqual(g.turn, 0)                 # owes another tile
+        g.draw(0)
+        self.assertEqual(g.turn, 1)
+        self.assertEqual(targets(g), {((5, 7), 0)})
+        g.play(1, tile(5, 7), 0, 1)
+        self.assertEqual(g.doubles, [])
+
+    def test_doubles_need_not_be_covered(self):
+        g = rigged({"coverDoubles": False}, [[(5, 5), (6, 7)], [(12, 1), (0, 3)]],
+                   lay={0: [(12, 5)], 2: [(12, 6)]})
+        g.turn_no = 2
+        g.play(0, tile(5, 5), 0, 0)
+        self.assertEqual(targets(g), {((6, 7), 2)})
+
+    def test_chain_doubles(self):
+        for chain in (False, True):
+            g = rigged({"chainDoubles": chain, "mexicanOpens": "start"},
+                       [[(5, 5), (12, 12), (5, 1), (0, 1)], [(3, 4), (0, 3)]], engine=6,
+                       lay={0: [(6, 5)], 2: [(6, 12)]})
+            g.play(0, tile(5, 5), 0, 0)
+            self.assertEqual(((12, 12), 2) in targets(g), chain)
+
+    def test_splits(self):
+        for no_splits in (True, False):
+            g = rigged({"noSplits": no_splits}, [[(5, 9), (0, 1)], [(3, 4), (0, 3)]],
+                       lay={0: [(12, 5), (5, 5), (5, 8)]}, boneyard=[(1, 1)])
+            self.assertEqual(targets(g), set() if no_splits else {((5, 9), 0)})
+            if not no_splits:
+                g.play(0, tile(5, 9), 0, 1)
+                self.assertEqual({v for _, v in g.open_ends(0)}, {8, 9})   # two branches at most
+
+    def test_long_first_turn(self):
+        g = rigged({"longFirstTurn": True}, [[(12, 3), (3, 4), (4, 9), (1, 1)], [(12, 1), (0, 1)]])
+        g.play(0, tile(12, 3), 0, -1)
+        self.assertEqual(g.turn, 0)
+        self.assertTrue(g.can_pass(g.legal()))
+        g.play(0, tile(3, 4), 0, 0)
+        g.skip(0)
+        self.assertEqual(g.turn, 1)
+        self.assertFalse(g.trains[0]["open"])       # stopping early is not a pass
+
+    def test_own_train_first(self):
+        g = rigged({"ownTrainFirst": True, "mexicanOpens": "start"},
+                   [[(12, 3), (0, 1)], [(12, 1), (0, 3)]])
+        self.assertEqual(targets(g), {((3, 12), 0)})
+
+    def test_finish_on_double(self):
+        for allowed in (True, False):
+            g = rigged({"finishOnDouble": allowed}, [[(12, 5), (5, 5)], [(1, 2), (0, 0)]],
+                       boneyard=[(8, 9), (5, 6)])
+            put(g, 0, (12, 5))
+            g.players[0]["hand"] = [tile(5, 5)]
+            g.play(0, tile(5, 5), 0, 0)
+            self.assertEqual(g.status, "roundEnd" if allowed else "playing")
+            if not allowed:
+                g.draw(0)
+                g.play(0, tile(5, 6), 0, 1)
+                self.assertEqual(g.status, "roundEnd")
+
+    def test_optional_draw_and_draw_until(self):
+        g = rigged({"mustPlay": False}, [[(12, 3), (0, 1)], [(12, 1), (0, 3)]], boneyard=[(7, 7), (8, 8)])
+        self.assertTrue(g.can_draw(g.legal()))
+        self.assertFalse(g.can_pass(g.legal()))
+        g = rigged({"drawUntil": True}, [[(1, 3), (0, 1)], [(12, 1), (0, 3)]],
+                   boneyard=[(2, 2), (12, 7), (8, 8), (9, 9)])
+        g.draw(0)
+        g.draw(0)
+        self.assertEqual(g.turn, 0)
+        g.draw(0)
+        self.assertEqual(targets(g), {((7, 12), 0)})
+
+    def test_blank_penalty_and_blocked_round(self):
+        g = rigged({"doubleBlank": 50}, [[(0, 0), (1, 2)], [(3, 4)]])
+        self.assertEqual(g.status, "roundEnd")      # nobody can move, empty boneyard
+        self.assertIsNone(g.round_winner)
+        self.assertEqual([p["scores"][-1] for p in g.players], [53, 7])
+
+    def test_dead_double_stops_blocking(self):
+        g = rigged({"maxPip": 6}, [[(0, 0), (1, 2)], [(3, 4), (5, 6)]], engine=6, boneyard=[(3, 3)])
+        put(g, 0, (6, 0))
+        put(g, 1, (0, 1), (2, 0), (0, 3), (4, 0), (0, 5))
+        g.play(0, 0, 0, 0)
+        self.assertEqual(g.doubles, [])
+
+    def test_opponents_hands_are_hidden(self):
+        g = rigged({}, [[(12, 3), (4, 5)], [(12, 1), (0, 1)]])
+        v = g.view("p0")
+        self.assertIsNone(v["players"][1]["hand"])
+        self.assertEqual(v["players"][1]["count"], 2)
+        self.assertEqual(g.view("p1")["legal"], [])
+
+    def test_turn_clock(self):
+        g = rigged({"clock": "turn", "turnSeconds": 30}, [[(12, 3), (4, 5)], [(12, 1), (0, 1)]])
+        start = g.clock_at
+        g.run_clock(start + 29)
+        self.assertFalse(g.out_of_time())
+        g.run_clock(start + 500, paused=True)       # pauses are free
+        self.assertFalse(g.out_of_time())
+        g.run_clock(start + 502)
+        self.assertTrue(g.out_of_time())
+        g.clock_at = start
+        g.play(0, tile(12, 3), 0, -1)
+        self.assertGreater(g.turn_left, 29)         # next player starts fresh
+
+    def test_chess_clock_accumulates_then_overtime(self):
+        g = rigged({"clock": "game", "gameMinutes": 3}, [[(12, 3), (3, 5), (0, 0)], [(12, 1), (1, 4), (0, 2)]])
+        g.run_clock(g.clock_at + 100)
+        g.clock_at = __import__("time").time()
+        g.play(0, tile(12, 3), 0, -1)
+        self.assertAlmostEqual(g.players[0]["bank"], 80, delta=1)
+        self.assertEqual(g.players[1]["bank"], 180)
+        g.play(1, tile(12, 1), 1, -1)
+        g.run_clock(g.clock_at + 85)                # 80 left, then 5s into overtime
+        self.assertEqual(g.players[0]["bank"], 0)
+        self.assertFalse(g.out_of_time())
+        g.run_clock(g.clock_at + 6)
+        self.assertTrue(g.out_of_time())
+
+    def test_auto_hands_fit(self):
+        for top, most in SETS.items():
+            for n in range(2, most + 1):
+                self.assertLess(auto_hand(top, n) * n + 1, len(full_set(top)))
+
+
+class Simulation(unittest.TestCase):
+    """Random rules, random seats, full games. No tile may ever appear or vanish."""
+
+    def check(self, g):
+        tiles = [tile(g.engine, g.engine)] + list(g.boneyard)
+        for p in g.players:
+            tiles += p["hand"]
+        for ti, tr in enumerate(g.trains):
+            kids = {}
+            for i, nd in enumerate(tr["nodes"]):
+                tiles.append(nd["tile"])
+                want = g.engine if nd["parent"] < 0 else tr["nodes"][nd["parent"]]["out"]
+                self.assertEqual(nd["in"], want)
+                self.assertEqual(tile(nd["in"], nd["out"]), nd["tile"])
+                self.assertLess(nd["parent"], i)
+                kids.setdefault(nd["parent"], []).append(i)
+            for parent, c in kids.items():
+                fork = parent >= 0 and is_double(tr["nodes"][parent]["tile"]) and not g.rules["noSplits"]
+                self.assertLessEqual(len(c), 2 if fork else 1)
+        self.assertEqual(sorted(tiles), full_set(g.rules["maxPip"]))
+
+    def test_random_games(self):
+        for seed in range(250):
+            random.seed(seed)
+            rules = {k: random.choice(CHOICES[k]) if k in CHOICES else random.random() < .5
+                     for k, v in DEFAULT_RULES.items() if k in CHOICES or isinstance(v, bool)}
+            rules["rounds"] = random.choice([1, 2, 3])
+            rules["handSize"] = random.choice([0, 0, 3, 30])
+            g = Game("S", "0", rules)
+            for i in range(random.randint(2, SETS[rules["maxPip"]])):
+                g.add_player(str(i), "Bot", True)
+            g.start()
+            steps = 0
+            while g.status != "finished":
+                steps += 1
+                self.assertLess(steps, 5000, (seed, rules))
+                if g.status == "roundEnd":
+                    g.next_round()
+                elif random.random() < .3 and g.legal():
+                    g.play(g.turn, *random.choice(g.legal()))
+                else:
+                    bot_step(g)
+                self.check(g)
+                if steps % 25 == 0:
+                    g = Game.from_dict(json.loads(json.dumps(g.to_dict())))
+            self.assertTrue(all(len(p["scores"]) == g.total_rounds for p in g.players))
+
+
+if __name__ == "__main__":
+    unittest.main()

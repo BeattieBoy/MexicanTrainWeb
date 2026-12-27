@@ -1,0 +1,16 @@
+# Runs the game at boot on Linux. Edit User and the two paths, then:
+#   sudo cp mexican-train.service /etc/systemd/system/
+#   sudo systemctl enable --now mexican-train
+[Unit]
+Description=Mexican Train game server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=YOUR_USER
+WorkingDirectory=/home/YOUR_USER/MexicanTrainWeb
+ExecStart=/usr/bin/python3 /home/YOUR_USER/MexicanTrainWeb/server.py
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

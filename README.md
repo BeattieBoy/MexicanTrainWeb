@@ -1,0 +1,79 @@
+# Mexican Train
+
+The domino game, in a browser, for 2 to 10 people. One computer runs the server and
+everyone plays from their own computer, tablet or phone.
+
+It needs **Python 3.8 or newer and nothing else**: no packages, no build step, no
+internet connection. Most Linux PCs already have Python.
+
+## Run it
+
+```sh
+git clone https://github.com/BeattieBoy/MexicanTrainWeb.git
+cd MexicanTrainWeb
+python3 server.py            # on Windows: python server.py
+```
+
+Open http://localhost:8080. The server also prints the address for other devices on
+your network. If they can't connect, allow the port through the firewall
+(`sudo ufw allow 8080/tcp` on Ubuntu; on Windows, accept the prompt).
+
+| Option | Meaning |
+| --- | --- |
+| `--port 8090` | Use another port |
+| `--data /path` | Keep the database somewhere else (default: `data/`) |
+| `--public-url https://…` | Address to put in invites |
+| `--host 127.0.0.1` | Only accept connections from this PC, e.g. behind a proxy |
+| `--reset-password NAME` | Set a new password for someone (stop the server first) |
+
+To start it at boot on Linux, see `mexican-train.service`.
+
+## Invite people
+
+Start a game, then send the link, read out the 5-letter code, or let phones scan the QR
+code. Invites use your local network address, so by default they work for people on the
+same network.
+
+For players elsewhere, put the server behind something that provides HTTPS, such as a
+Cloudflare Tunnel, Tailscale Funnel, or Caddy, and pass its address with `--public-url`.
+Don't forward the port straight to the internet: passwords would travel unencrypted.
+
+## Accounts
+
+Guests can play with just a name. An account keeps history and appears in the overall
+standings, and a guest can become an account later without losing results. Everything is
+in `data/mexican-train.db`; copy the `data` folder while the server is stopped to back
+it up or move it. Games in progress survive a restart.
+
+## House rules
+
+The host sets these before the game starts.
+
+| Rule | Default |
+| --- | --- |
+| Domino set: double-6, 9, 12 or 15 | Double-12 |
+| Length: every double, or 1 to 10 rounds | Every double |
+| Mexican Train opens: right away / after everyone's first turn / from round 2 | After everyone's first turn |
+| No splits. Off: a covered double can take a second branch, forking the train | On |
+| Long first turn: lay as many tiles as you can when starting your train | Off |
+| Own train first: start yours before playing elsewhere | Off |
+| Doubles must be covered before anyone plays elsewhere | On |
+| Several doubles in one turn | Off |
+| Can go out on a double | On |
+| Must play if you can | On |
+| Draw until you can play | Off |
+| Double blank penalty: none, 25 or 50 | None |
+| Starting tiles | Standard for the group |
+| Turn timer: none / time per turn / chess clock | None |
+
+**Time per turn** has the computer finish your turn when time runs out. **Chess clock**
+gives each player one total for the whole game that only runs on their own turns. Once
+it is used up, they get 10 seconds a turn.
+
+If someone drops out, anyone can hand their seat to the computer. They take it back by
+reopening the game.
+
+## Code
+
+`game.py` holds the rules and the computer player, `server.py` the web server, accounts
+and storage, and `web/` the page. Run the tests with `python3 -m unittest discover tests`.
