@@ -1,6 +1,7 @@
 """Runs a real server on a spare port and talks to it over HTTP."""
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -88,12 +89,32 @@ class ServerTest(unittest.TestCase):
         self.assertIn(b"Mexican Train", self.call("/"))
         for path in ("/../server.py", "/%2e%2e/server.py", "/data/t.db", "/..%5cserver.py", "/server.py"):
             self.call(path, status=404)
+        for name, kind in (("fx-car.webp", "image/webp"), ("font-alfa.woff2", "font/woff2")):
+            with urllib.request.urlopen(self.url + "/" + name) as r:
+                self.assertEqual(r.headers["Content-Type"], kind)
+                etag = r.headers["ETag"]
+            again = urllib.request.Request(self.url + "/" + name, headers={"If-None-Match": etag})
+            with self.assertRaises(urllib.error.HTTPError) as e:        # unchanged: not sent twice
+                urllib.request.urlopen(again)
+            self.assertEqual((e.exception.code, e.exception.read()), (304, b""))
+            e.exception.close()
         self.call("/api/me", status=401)
         self.call("/api/guest", [1], status=400)
         self.call("/api/guest", {"name": "x" * 30000}, status=413)
         t = self.guest("Ann")
         self.call("/api/games", {"rules": {"maxPip": 99}}, t, status=400)
         self.call("/api/games/ZZZZZ?v=0", token=t, status=404)
+
+    def test_all_artwork_the_page_asks_for_exists(self):
+        web = os.path.join(os.path.dirname(os.path.abspath(server.__file__)), "web")
+        text = ""
+        for name in ("fancy.css", "app.js", "art.js"):
+            with open(os.path.join(web, name), encoding="utf-8") as f:
+                text += f.read()
+        names = set(re.findall(r"(?:fx|font)-[a-z0-9]+\.(?:webp|woff2)", text))
+        names |= {"fx-loco%d.webp" % i for i in range(11)} | {"fx-siding%d.webp" % i for i in (1, 2, 3)}
+        self.assertGreater(len(names), 30)
+        self.assertEqual([n for n in sorted(names) if not os.path.isfile(os.path.join(web, n))], [])
 
     def test_lobby_permissions_and_privacy(self):
         code, (a, b) = self.table(start=False)
@@ -120,6 +141,36 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.see(code, b)["host"], 0)
         self.call("/api/games/" + code, {"type": "leave"}, b)
         self.see(code, b, status=404)
+
+    def test_colors(self):
+        a, b = self.guest("Ann"), self.guest("Bob")
+        code = self.call("/api/games", {"color": 4}, a)["code"]
+        self.call("/api/games/" + code, {"type": "join", "color": 4}, b)
+        first = [p["color"] for p in self.see(code, a)["players"]]
+        self.assertEqual(first[0], 4)
+        self.assertNotEqual(first[1], 4)
+        self.call("/api/games/" + code, {"type": "color", "color": 4}, b, status=400)
+        self.call("/api/games/" + code, {"type": "color", "color": 99}, b, status=400)
+        self.call("/api/games/" + code, {"type": "color", "color": "7"}, b, status=400)
+        self.call("/api/games/" + code, {"type": "color", "color": 7}, b)
+        self.assertEqual([p["color"] for p in self.see(code, a)["players"]], [4, 7])
+
+    def test_ending_a_game(self):
+        code, (a, b) = self.table()
+        view = self.see(code, b)
+        self.assertFalse(view["canEnd"])
+        self.assertTrue(self.see(code, a)["canEnd"])
+        self.call("/api/games/" + code, {"type": "end"}, b, status=403)
+        self.call("/api/games/" + code, {"type": "end"}, self.guest("Eve"), status=403)
+        self.call("/api/games/" + code, {"type": "end"}, a)
+        self.assertIn("Ann ended", self.see(code, b, status=404)["error"])
+        self.assertEqual(self.call("/api/me", token=a)["games"], [])
+        self.app.save()
+        self.assertIsNone(self.app.store.one("SELECT code FROM games WHERE code=?", code))
+        self.assertEqual(self.call("/api/stats", token=a)["history"], [])
+        code, (a, b) = self.table()                     # once the host has left, others may
+        self.call("/api/games/" + code, {"type": "leave"}, a)
+        self.call("/api/games/" + code, {"type": "end"}, b)
 
     def play_out(self, code, tokens):
         for _ in range(600):

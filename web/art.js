@@ -2,7 +2,11 @@
 // Everything drawn on screen: domino cars, locomotives, signals, the poster scene.
 const PIP_COLORS = ["", "#2f8fd0", "#2c8a55", "#cf3a2e", "#8a5a2c", "#21418f", "#c78f00", "#bd3f7c",
   "#128585", "#6b40a0", "#d9681a", "#4d7a1e", "#5d6670", "#981f4a", "#0d5c75", "#231f1e"];
-const TRAIN_COLORS = ["#c8372d", "#2d6fb3", "#d98a1f", "#7a4aa3", "#1f8f86", "#b8477f", "#6d7f2a", "#8a5a3a", "#4b5fc0", "#5d6a75"];
+const TRAIN_COLORS = ["#c8372d", "#2d6fb3", "#d98a1f", "#7a4aa3", "#1f8f86", "#b8477f", "#6d7f2a", "#8a5a3a", "#c9a20c", "#5d6a75"];
+const COLOR_NAMES = ["Red", "Blue", "Orange", "Purple", "Teal", "Pink", "Olive", "Brown", "Yellow", "Gray"];
+// The simple look's siding, stretched to fit: sleepers, then the rail on top.
+const SIDING_SVG = ["#6b4a2f 7 5 7", "#cfd3d2 2 0"].map(s => { const [c, w, ...d] = s.split(" ");
+  return `<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="M0 100C60 100 40 0 100 0" fill="none" stroke="${c}" stroke-width="${w}" ${d[1] ? `stroke-dasharray="${d.join(" ")}"` : ""} vector-effect="non-scaling-stroke"/></svg>`; }).join("");
 const MEXICAN_COLOR = "#1d7a46";
 
 // How many pips sit in the left, middle and right columns.
@@ -23,7 +27,18 @@ function pips(value) {
   return out;
 }
 
+let fancy = false;          // set by app.js
+
+// Fancy graphics: one half of a domino, cut from the sheet of rendered pips.
+function halfArt(v, flat, second, numbers) {
+  const cls = `half ${flat ? "flat" : "up"}${second ? " second" : ""}`;
+  return numbers ? `<i class="${cls} num" style="color:${PIP_COLORS[v] || "#8b8371"}">${v}</i>`
+    : `<i class="${cls}" style="--v:${v}"></i>`;
+}
+const carArt = (a, b, numbers) => halfArt(a, a !== b, false, numbers) + halfArt(b, a !== b, true, numbers);
+
 function tileSvg(a, b, flat, numbers) {
+  if (fancy) return `<span class="tile ftile ${flat ? "flat" : "up"}">${halfArt(a, flat, false, numbers)}${halfArt(b, flat, true, numbers)}</span>`;
   const r = v => v > 12 ? 6.5 : v > 9 ? 7.6 : 9;
   const half = (v, off) => numbers
     ? `<text x="${flat ? off + 50 : 50}" y="${(flat ? 0 : off) + 72}" text-anchor="middle" font-size="62" font-weight="800" fill="${PIP_COLORS[v] || "#8b8371"}">${v}</text>`
@@ -36,6 +51,7 @@ function tileSvg(a, b, flat, numbers) {
 }
 
 function locoSvg(color, plate, mexican) {
+  if (fancy) return `<span class="loco floco" style="background-image:url(fx-loco${mexican ? 10 : TRAIN_COLORS.indexOf(color)}.webp)"><i class="puff"></i><i class="puff"></i><i class="puff"></i><b>${plate}</b></span>`;
   const trim = mexican ? '<path d="M24 24h50v5H24z" fill="#f5e8cb"/><path d="M24 39h50v5H24z" fill="#c8372d"/>' : '<path d="M24 40h50v2.5H24z" fill="#e2a83e"/>';
   const wheel = (x, y, r) => `<g><circle cx="${x}" cy="${y}" r="${r}" fill="#201d1b" stroke="#cbbd9a" stroke-width="2.4"/><path d="M${x - r + 2} ${y}h${2 * r - 4}M${x} ${y - r + 2}v${2 * r - 4}" stroke="#cbbd9a" stroke-width="1.6"/></g>`;
   return `<svg class="loco" viewBox="0 -22 122 86" aria-hidden="true">
@@ -50,6 +66,7 @@ function locoSvg(color, plate, mexican) {
 
 // A railway semaphore, as tall as a locomotive: arm level is stop, arm dropped is clear.
 function signalSvg(open) {
+  if (fancy) return `<span class="signal fsignal ${open ? "clear" : "stop"}"></span>`;
   const arm = open ? "#3fae6a" : "#d8453a", lamp = open ? "#8df0b2" : "#ff9a8f";
   return `<svg class="signal" viewBox="0 0 40 64" aria-hidden="true"><path d="M10 6v54" stroke="#cbbd9a" stroke-width="4"/><path d="M10 1l3 5H7z" fill="#e2a83e"/><path d="M2 58h16v5H2z" fill="#201d1b"/><path d="M6 30h8M6 38h8M6 46h8" stroke="#8f8468" stroke-width="2"/><g transform="rotate(${open ? 42 : 0} 10 14)"><path d="M10 8.500h28l-3 5.500 3 5.500H10z" fill="${arm}"/><path d="M28 8.500v11" stroke="#fff" stroke-width="4"/></g><circle cx="10" cy="14" r="6" fill="#201d1b"/><circle cx="10" cy="14" r="4" fill="${lamp}"/></svg>`;
 }

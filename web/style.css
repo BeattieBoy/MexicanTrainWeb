@@ -51,6 +51,9 @@ button:disabled{cursor:default;opacity:.45}
 .ticket{--hole:radial-gradient(circle 10px at 0 50%,#0000 98%,#000) left/51% 100% no-repeat,radial-gradient(circle 10px at 100% 50%,#0000 98%,#000) right/51% 100% no-repeat;
   -webkit-mask:var(--hole);mask:var(--hole);background:var(--paper);color:var(--ink);padding:16px 26px}
 button.ticket{display:flex;gap:14px;align-items:center;justify-content:space-between;width:100%;text-align:left;border:0;margin-bottom:10px;min-height:66px}
+.running{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+.running .ticket{margin:0;flex:1;min-width:0}
+.running .btn{flex:none}
 button.ticket:hover{background:#fff6df}
 .ticket .stub{font-family:var(--board);font-weight:700;font-size:20px}
 .invite{display:flex;gap:20px;align-items:center;margin-bottom:18px;flex-wrap:wrap;justify-content:center}
@@ -61,6 +64,11 @@ button.ticket:hover{background:#fff6df}
 .seats{list-style:none;margin:0 0 14px;padding:0}
 .seats li{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid #d8c69c;min-height:52px}
 .seats .loco{width:62px;flex:none}
+.colors{display:grid;grid-template-columns:repeat(5,44px);gap:8px;margin:8px 0 18px}
+.swatch{width:44px;height:44px;padding:0;border:2px solid #0004;border-radius:50%;background:radial-gradient(circle at 34% 28%,#ffffff8c,#fff0 42%),var(--c);color:#fff;font-weight:800;font-size:18px;text-shadow:0 1px 2px #000a;box-shadow:0 2px 4px #0005}
+.swatch:hover:not(:disabled){filter:brightness(1.12)}
+.swatch[aria-pressed=true]{box-shadow:0 0 0 3px var(--paper),0 0 0 6px var(--ink)}
+.swatch:disabled{opacity:.38;filter:saturate(.6)}
 .rule{display:flex;gap:14px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid #d8c69c}
 .rule:last-child{border:0}
 .rule small{display:block;color:var(--soft);font-weight:400}
@@ -94,8 +102,8 @@ summary{cursor:pointer;padding:8px 0}
 .status{background:#171614;color:#ffd987;font:700 16px/1.3 var(--board);padding:9px 14px;display:flex;justify-content:space-between;gap:12px;border-block:2px solid #000}
 .status.mine{background:var(--brass);color:var(--ink)}
 .status .clock.low{color:#fff;background:var(--red);padding:0 6px}
-.yard{flex:1;overflow:auto;padding:8px 10px 14px;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;align-content:start;overscroll-behavior:contain}
-.track{background:var(--panel);border-radius:8px;border:2px solid transparent;position:relative}
+.yard{flex:1;overflow:auto;padding:8px 0 14px;display:grid;grid-template-columns:minmax(0,1fr);gap:8px 0;grid-auto-flow:row dense;align-content:start;overscroll-behavior:contain}
+.track{background:var(--panel);border:solid transparent;border-width:2px 0;position:relative}
 .track.active{border-color:var(--brass)}
 .track.can{border-color:#8df0b2;cursor:pointer}
 .track.over{background:#2c6556}
@@ -111,10 +119,14 @@ summary{cursor:pointer;padding:8px 0}
 .plate .away{white-space:nowrap;padding:2px 9px;min-height:28px}
 .line{display:flex;align-items:flex-end;overflow-x:auto;overflow-y:hidden;background:inherit;scrollbar-width:thin;scrollbar-color:#5c8278 transparent;-webkit-overflow-scrolling:touch}
 /* The signal stays in view at the head of the line while a long train scrolls past behind it. */
-.post{position:sticky;left:0;z-index:2;flex:none;align-self:stretch;display:flex;align-items:flex-end;padding:0 4px 3px 8px;background:inherit}
+.post{position:sticky;left:0;z-index:2;flex:none;align-self:stretch;display:flex;align-items:flex-end;padding:0 4px 3px 12px;background-color:inherit;
+  background-image:linear-gradient(#cfd3d2,#cfd3d2),repeating-linear-gradient(90deg,#6b4a2f 0 5px,#0000 5px 12px);background-position:0 calc(100% - 7px),0 100%;background-size:100% 2px,100% 7px;background-repeat:no-repeat}
 .post .signal{width:calc(var(--s)*1.300);height:calc(var(--s)*2.080)}
+.run{display:flex;align-items:flex-end;flex:1 0 auto}
+.fancy-toggle{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;cursor:pointer}
 .line .loco{width:calc(var(--s)*2.900);margin-bottom:5px}
-.on-rail{flex:none;padding-bottom:3px;background:
+.on-rail{flex:none;padding-bottom:3px}
+.run,.fork>.branch:first-child{background:
   linear-gradient(#cfd3d2,#cfd3d2) 0 calc(100% - 7px)/100% 2px no-repeat,
   repeating-linear-gradient(90deg,#6b4a2f 0 5px,#0000 5px 12px) 0 100%/100% 7px no-repeat}
 .rail-end{flex:1;min-width:26px;height:10px}
@@ -125,20 +137,28 @@ summary{cursor:pointer;padding:8px 0}
 .wheels{width:calc(100% - 6px);height:9px;position:relative;margin-top:-1px;margin-bottom:5px;background:
   radial-gradient(circle at 50% 50%,#cbbd9a 0 1.500px,#151312 2px 4.200px,#0000 4.700px) 12% 0/10px 9px no-repeat,
   radial-gradient(circle at 50% 50%,#cbbd9a 0 1.500px,#151312 2px 4.200px,#0000 4.700px) 88% 0/10px 9px no-repeat}
-.car.new .tile{animation:couple .45s cubic-bezier(.2,.8,.3,1.200)}
+.car.new .tile{animation:couple .9s cubic-bezier(.2,.8,.3,1.200)}
 .car.new .tile rect{stroke:var(--brass);stroke-width:7}
 @keyframes couple{from{transform:translateX(70px);opacity:.2}}
 .car.open-double .tile rect{stroke:var(--red);stroke-width:9}
-.fork{flex:1 0 auto;display:flex;flex-direction:column;gap:5px;align-items:stretch;border-left:3px solid #cfd3d2;border-radius:0 0 0 12px;min-width:max-content}
-.fork>.branch{display:flex;align-items:flex-end}
+.fork{flex:1 0 auto;display:flex;flex-direction:column;gap:5px;align-items:stretch;min-width:max-content}
+.fork>.branch{display:flex;align-items:flex-end;position:relative}
+.fork>.branch:first-child{margin-left:calc(var(--s)*3.2)}
+.lead{width:calc(var(--s)*2.2);height:10px}
+.siding{position:absolute;left:0;bottom:3px;width:calc(var(--s)*3.2);height:calc(100% + 5px);pointer-events:none}
+.siding svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.siding svg+svg{top:-3px}
+/* The lever and target that throw the switch */
+.siding::after{content:"";position:absolute;left:8px;bottom:5px;width:12px;height:24px;background:radial-gradient(circle at 6px 6px,#f5e8cb 0 2px,#d3261b 2.500px 5.500px,#0000 6px),linear-gradient(#111,#111) 5px 8px/2px 100% no-repeat}
+.departing .need{visibility:hidden}
 .need{flex:none;display:flex;align-items:flex-end;padding:0 4px 14px}
 .need span{font:800 15px/1 var(--board);color:var(--paper);background:#0e2422;border:2px solid var(--line);border-radius:5px;padding:4px 6px;margin:0}
-.need button{min-width:54px;min-height:calc(var(--s) + 14px);border:3px dashed #8df0b2;border-radius:8px;background:#8df0b233;color:#fff;font-weight:800;animation:pulse 1.100s infinite alternate}
+.need button{scroll-margin-inline:14px;min-width:54px;min-height:calc(var(--s) + 14px);border:3px dashed #8df0b2;border-radius:8px;background:#8df0b233;color:#fff;font-weight:800;animation:pulse 1.100s infinite alternate}
 @keyframes pulse{to{background:#8df0b266}}
-.active .smoke circle{animation:puff 1.800s infinite ease-out}
+.active .smoke circle,.departing .smoke circle{animation:puff 1.800s infinite ease-out}
 .active .smoke circle:nth-child(2){animation-delay:.5s}
 .active .smoke circle:nth-child(3){animation-delay:1s}
-.loco .smoke{opacity:0}.active .loco .smoke,.poster .loco .smoke{opacity:.75}
+.loco .smoke{opacity:0}.active .loco .smoke,.departing .loco .smoke,.poster .loco .smoke{opacity:.75}
 @keyframes puff{from{transform:translate(0,8px);opacity:0}30%{opacity:.8}to{transform:translate(12px,-8px);opacity:0}}
 
 /* The station platform holding your tiles */
@@ -174,13 +194,14 @@ summary{cursor:pointer;padding:8px 0}
   .head{font-size:12px;gap:6px;padding-inline:8px}
   .head .fact b{font-size:15px}
   .status{font-size:14px;padding:7px 10px}
-  .yard{padding:6px;gap:6px}
+  .yard{padding:6px 0;gap:6px 0}
   .platform{padding-inline:6px}
   .ticket{padding-inline:22px}
 }
 @media (min-width:1150px){
   :root{--s:32px}
   .yard.many{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .yard.many .departing:nth-child(even){grid-column:1/-1}        /* room to drive off the screen, not into a neighbour */
 }
 /* Phones on their side: tiles beside the yard, not under it */
 @media (max-height:480px) and (orientation:landscape){

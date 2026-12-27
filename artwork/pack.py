@@ -1,0 +1,83 @@
+"""Turn finished renders into the small files the page uses: python pack.py RENDERS WEB_FOLDER
+
+Needs Pillow and numpy. Only for changing the artwork, never for playing.
+"""
+import os
+import sys
+
+import numpy as np
+from PIL import Image
+
+SRC, WEB = sys.argv[1:3]
+IVORY_TOLERANCE = (.045, .16)
+
+
+def load(name):
+    return np.asarray(Image.open(os.path.join(SRC, name + ".png")).convert("RGBA")).astype(np.float32) / 255
+
+
+def save(name, a, quality=86, size=None):
+    im = Image.fromarray((np.clip(a, 0, 1) * 255 + .5).astype(np.uint8))
+    if size:
+        im = im.resize(size, Image.LANCZOS)
+    path = os.path.join(WEB, "fx-" + name + ".webp")
+    im.save(path, quality=quality, method=6, alpha_quality=92)
+    print("%-10s %4dx%-4d %4d KB" % (name, *im.size, os.path.getsize(path) // 1024))
+
+
+def lift(rgb, gain=1.14):
+    """Brighten without clipping, so small sprites read clearly."""
+    x = np.clip(rgb * gain, 0, None)
+    return np.where(x > .8, .8 + .2 * np.tanh((x - .8) / .2), x)
+
+
+def sprite(name, fade=10):
+    """Drop the faint veil the shadow catcher leaves everywhere, and fade shadows out at the edges."""
+    a = load(name)
+    h, w = a.shape[:2]
+    dark = a[..., :3].max(-1) < .06
+    veil = min(.3, float(np.median(np.concatenate([a[:4, :, 3].ravel(), a[: h // 3, :3, 3].ravel()]))))
+    alpha = np.where(dark, np.clip((a[..., 3] - veil) / (1 - veil), 0, 1), a[..., 3])
+    if fade:
+        x, y = np.arange(w), np.arange(h)[:, None]
+        edge = np.clip(np.minimum(np.minimum(x, w - 1 - x), np.minimum(y, h - 1 - y)) / (fade * 1.6), 0, 1)
+        alpha = np.where(dark, alpha * edge, alpha)
+    a = a.copy()
+    a[..., :3] = lift(a[..., :3])
+    a[..., 3] = alpha
+    return a
+
+
+for n in range(11):
+    save("loco%d" % n, sprite("loco%d" % n))
+for n in ("car", "car2", "tile", "tileflat", "stop", "clear", "cactus", "agave", "tower", "depot"):
+    save(n, sprite(n))
+for n in ("siding1", "siding2", "siding3"):
+    save(n, sprite(n, 0), 80)
+save("track", sprite("track", 0), 84)
+save("logo", sprite("logo"), 90)
+save("ground", lift(load("ground")[..., :3], 1.22), 72)
+save("planks", load("planks")[..., :3], 74)
+save("hero", load("hero")[..., :3], 84)
+save("herosmall", load("hero")[:, 200:1500, :3], 80, (1000, round(load("hero").shape[0] * 1000 / 1300)))
+
+# Pips: lift them off their ivory slab so they sit on any domino without a seam.
+f = load("faces")[..., :3]
+base = np.median(f[:, :60].reshape(-1, 3), 0)
+off = np.abs(f - base).max(-1)
+alpha = np.clip((off - IVORY_TOLERANCE[0]) / (IVORY_TOLERANCE[1] - IVORY_TOLERANCE[0]), 0, 1)[..., None]
+colour = np.where(alpha > .02, (f - (1 - alpha) * base) / np.maximum(alpha, .02), 0)
+save("pips", np.concatenate([np.clip(lift(colour), 0, 1), alpha], -1), 92)
+
+# One soft puff of steam.
+rng = np.random.default_rng(7)
+n = 160
+fy, fx = np.meshgrid(np.fft.fftfreq(n) * n, np.fft.fftfreq(n) * n, indexing="ij")
+r = np.hypot(fx, fy)
+r[0, 0] = 1
+noise = np.fft.ifft2(np.fft.fft2(rng.normal(size=(n, n))) / r ** 1.7).real
+noise = (noise - noise.mean()) / noise.std()
+yy, xx = np.mgrid[-1:1:n * 1j, -1:1:n * 1j]
+puff = np.clip((1 - np.hypot(xx, yy) * 1.25 + noise * .17) * 1.5, 0, 1) ** 1.2
+shade = np.clip(.93 - yy * .1 + noise * .03, 0, 1)
+save("puff", np.stack([shade, shade * .985, shade * .96, puff * .9], -1), 80)

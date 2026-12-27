@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from game import (CHOICES, DEFAULT_RULES, SETS, Game, RuleError, auto_hand, bot_step,
+from game import (CHOICES, COLORS, DEFAULT_RULES, SETS, Game, RuleError, auto_hand, bot_step,
                   ends, full_set, is_double, tile)
 
 
@@ -199,6 +199,32 @@ class Rules(unittest.TestCase):
         self.assertFalse(g.rules["autoArrange"])
         with self.assertRaisesRegex(RuleError, "tile you can play"):
             g.draw(0)
+
+    def test_train_colors(self):
+        g = Game("C", "a", {"maxPip": 15})
+        g.add_player("a", "Ann", color=3)
+        g.add_player("b", "Bob", color=3)               # taken: gets a free one instead
+        g.add_player("x", "Bot", bot=True)
+        ann, bob, bot = g.players
+        self.assertEqual(ann["color"], 3)
+        self.assertNotEqual(bob["color"], 3)
+        with self.assertRaisesRegex(RuleError, "Ann already has"):
+            g.set_color("b", 3)
+        want = bot["color"]
+        g.set_color("b", want)                          # a computer player gives way
+        self.assertEqual(bob["color"], want)
+        for bad in (-1, COLORS, "3", None, True, 1.0):
+            with self.assertRaises(RuleError):
+                g.set_color("a", bad)
+        for i in range(7):
+            g.add_player(str(i), "P", bot=True)
+        self.assertEqual(sorted(p["color"] for p in g.players), list(range(10)))
+        g.set_color("a", g.players[-1]["color"])        # still works with every seat full
+        self.assertEqual(sorted(p["color"] for p in g.players), list(range(10)))
+        old = json.loads(json.dumps(g.to_dict()))
+        for p in old["players"]:
+            del p["color"]                              # saved by an earlier version
+        self.assertEqual(sorted(p["color"] for p in Game.from_dict(old).players), list(range(10)))
 
     def test_auto_hands_fit(self):
         for top, most in SETS.items():

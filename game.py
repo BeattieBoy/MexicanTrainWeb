@@ -6,6 +6,7 @@ house rule lets a double fork. Without splits it is always a simple chain.
 import random
 import time
 
+COLORS = 10         # train colors on offer, at least one per seat; the Mexican Train has its own
 SETS = {6: 4, 9: 6, 12: 8, 15: 10}          # highest pip -> most players
 
 DEFAULT_RULES = {
@@ -119,6 +120,9 @@ class Game:
     def from_dict(cls, data):
         g = cls(data["code"], data["host"], data["rules"])
         g.__dict__.update(data)
+        for p in g.players:                 # games saved before colors could be chosen
+            if "color" not in p:
+                p["color"] = g.free_color()
         return g
 
     # ---- lobby --------------------------------------------------------
@@ -132,7 +136,24 @@ class Game:
                 return i
         return -1
 
-    def add_player(self, pid, name, bot=False):
+    def free_color(self):
+        used = {p.get("color") for p in self.players}
+        return next(c for c in range(COLORS) if c not in used)
+
+    def set_color(self, pid, color):
+        """Give a person the color they ask for. A computer player steps aside; a person does not."""
+        if type(color) is not int or not 0 <= color < COLORS:
+            raise RuleError("No such color")
+        me = self.players[self.index(pid)]
+        owner = next((p for p in self.players if p["color"] == color and p is not me), None)
+        if owner and not owner["bot"]:
+            raise RuleError("%s already has that color" % owner["name"])
+        if owner:
+            owner["color"] = me["color"]    # swap, which works even with every color in use
+        me["color"] = color
+        self.touch()
+
+    def add_player(self, pid, name, bot=False, color=None):
         if self.status != "lobby":
             raise RuleError("That game has already started")
         if self.index(pid) >= 0:
@@ -144,7 +165,12 @@ class Game:
         while unique.casefold() in taken:
             unique, k = "%s %d" % (name, k), k + 1
         self.players.append({"id": pid, "name": unique, "bot": bot, "auto": False,
-                             "hand": [], "scores": [], "bank": 0.0, "roundsWon": 0, "ready": False})
+                             "color": self.free_color(), "hand": [], "scores": [], "bank": 0.0, "roundsWon": 0, "ready": False})
+        if color is not None:
+            try:
+                self.set_color(pid, color)
+            except RuleError:
+                pass                        # their usual color is taken: keep the free one
         self.touch()
 
     def remove_player(self, pid):
@@ -153,6 +179,13 @@ class Game:
             humans = [p for p in self.players if not p["bot"]]
             self.host = humans[0]["id"] if humans else None
         self.touch()
+
+    def can_end(self, pid):
+        """The host may close a game for good; so may anyone once the host has walked away."""
+        if self.status == "finished" or self.index(pid) < 0:
+            return False
+        host = next((p for p in self.players if p["id"] == self.host), None)
+        return host is None or host["id"] == pid or (self.status != "lobby" and host["auto"])
 
     def set_rules(self, raw):
         rules = clean_rules(raw)
@@ -477,12 +510,12 @@ class Game:
         moves = self.legal() if mine else []
         return {
             "code": self.code, "version": self.version, "status": self.status,
-            "rules": self.rules, "you": pi, "host": self.index(self.host),
+            "rules": self.rules, "you": pi, "host": self.index(self.host), "canEnd": self.can_end(pid),
             "maxPlayers": SETS[self.rules["maxPip"]],
             "round": self.round, "rounds": self.total_rounds, "engine": self.engine,
             "boneyard": len(self.boneyard), "trains": self.trains,
             "mexicanOpen": bool(self.trains) and self.mexican_open(),
-            "turn": self.turn, "doubles": self.doubles, "lastPlay": self.last_play,
+            "turn": self.turn, "turnNo": self.turn_no, "doubles": self.doubles, "lastPlay": self.last_play,
             "roundWinner": self.round_winner, "nextCode": self.next_code,
             "winners": self.winners() if self.status == "finished" else [],
             "log": self.log[-25:],
@@ -492,7 +525,7 @@ class Game:
             "legal": moves, "canDraw": mine and self.can_draw(moves),
             "canPass": mine and self.can_pass(moves), "canStop": mine and self.run_can_stop(),
             "players": [{
-                "name": p["name"], "bot": p["bot"], "auto": p["auto"], "ready": p["ready"],
+                "name": p["name"], "color": p["color"], "bot": p["bot"], "auto": p["auto"], "ready": p["ready"],
                 "online": p["bot"] or p["id"] in online, "count": len(p["hand"]),
                 "scores": p["scores"], "total": sum(p["scores"]), "roundsWon": p["roundsWon"],
                 "bank": p["bank"] if self.rules["clock"] == "game" and not p["bot"] else None,

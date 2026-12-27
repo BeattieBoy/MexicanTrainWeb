@@ -26,13 +26,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml",
-         ".webmanifest": "application/manifest+json"}
+         ".webmanifest": "application/manifest+json", ".webp": "image/webp", ".woff2": "font/woff2"}
 CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"     # no 0/O, 1/I/L
 BOT_NAMES = ["Casey Jones", "Boxcar Betty", "Steamy Pete", "Caboose Lou", "Diesel Dot",
              "Whistle Walt", "Signal Sue", "Trestle Ted", "Junction June"]
 POLL_SECONDS = 25
 OFFLINE_AFTER = 8
-BOT_DELAY = 1.2
+BOT_DELAY = 2.3          # long enough to watch each tile being placed
 KEEP_LOBBY, KEEP_GAME = 2 * 86400, 30 * 86400
 
 
@@ -89,6 +89,7 @@ class App:
         self.lock = threading.Condition(threading.RLock())
         self.games = {}
         self.dirty = set()
+        self.ended = {}                 # code -> who closed it, to tell the others
         self.presence = {}          # (code, user id) -> [open polls, last seen]
         self.online = {}            # code -> set of user ids
         self.failed = {}            # name key -> [failures, locked until]
@@ -192,6 +193,8 @@ class App:
     def get(self, code):
         game = self.games.get(code.upper())
         if not game:
+            if code.upper() in self.ended:
+                raise Problem(404, "%s ended that game" % self.ended[code.upper()])
             raise Problem(404, "No game has that code")
         return game
 
@@ -199,14 +202,14 @@ class App:
         self.dirty.add(game.code)
         self.lock.notify_all()
 
-    def create(self, user, rules):
+    def create(self, user, rules, color=None):
         if sum(g.host == user["id"] and g.status == "lobby" for g in self.games.values()) >= 5:
             raise Problem(400, "You already have 5 games waiting to start. Close one first.")
         code = ""
         while not code or code in self.games:
             code = "".join(secrets.choice(CODE_LETTERS) for _ in range(5))
         game = self.games[code] = Game(code, user["id"], rules)
-        game.add_player(user["id"], user["name"])
+        game.add_player(user["id"], user["name"], color=color)
         self.changed(game)
         return game
 
@@ -222,13 +225,13 @@ class App:
             if i >= 0 and (g.status != "finished" or g.updated > time.time() - 3600):
                 rows.append({"code": g.code, "status": g.status, "round": g.round + 1,
                              "rounds": g.total_rounds, "players": [p["name"] for p in g.players],
-                             "yourTurn": g.status == "playing" and g.turn == i, "at": g.updated})
+                             "yourTurn": g.status == "playing" and g.turn == i, "canEnd": g.can_end(uid), "at": g.updated})
         return sorted(rows, key=lambda r: -r["at"])
 
     def act(self, game, user, body):
         kind, uid = body.get("type"), user["id"]
         if kind == "join":
-            game.add_player(uid, user["name"])
+            game.add_player(uid, user["name"], color=body.get("color"))
             self.changed(game)
             return {}
         pi = game.index(uid)
@@ -252,6 +255,8 @@ class App:
             game.draw(pi)
         elif kind == "pass":
             game.skip(pi)
+        elif kind == "color":
+            game.set_color(uid, number("color"))
         elif kind == "ready":
             if game.status == "roundEnd":
                 game.players[pi]["ready"] = True
@@ -281,6 +286,15 @@ class App:
                 raise Problem(400, "%s is still here" % target["name"])
             target["auto"] = True
             game.touch()
+        elif kind == "end":
+            if not game.can_end(uid):
+                raise Problem(403, "Only the host can end this game")
+            self.ended[game.code] = user["name"]
+            while len(self.ended) > 200:
+                del self.ended[next(iter(self.ended))]
+            self.delete(game.code)
+            self.lock.notify_all()
+            return {}
         elif kind == "leave":
             self.presence.pop((game.code, uid), None)
             if game.status == "lobby":
@@ -294,14 +308,14 @@ class App:
             if game.status != "finished":
                 raise Problem(400, "This game is not over")
             if game.next_code not in self.games:
-                fresh = self.create(user, game.rules)
+                fresh = self.create(user, game.rules, game.players[pi]["color"])
                 for p in game.players:
                     if p["bot"]:
                         self.add_bot(fresh)
                 game.next_code = fresh.code
                 game.touch()
             else:
-                self.games[game.next_code].add_player(uid, user["name"])
+                self.games[game.next_code].add_player(uid, user["name"], color=game.players[pi]["color"])
                 self.changed(self.games[game.next_code])
             self.changed(game)
             return {"code": game.next_code}
@@ -356,7 +370,7 @@ class App:
                 seen[0] -= 1
                 seen[1] = time.time()
             if game.code not in self.games:
-                raise Problem(404, "The host closed this game")
+                raise Problem(404, "%s ended this game" % self.ended.get(game.code, "The host"))
             if game.index(uid) < 0:
                 raise Problem(410, "You were removed from this game")
             return game.view(uid, self.online.get(game.code, ()))
@@ -437,13 +451,15 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def reply(self, status, body, kind="application/json"):
+    def reply(self, status, body, kind="application/json", etag=None):
         if not isinstance(body, bytes):
             body = json.dumps(body, separators=(",", ":")).encode()
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-cache" if kind != "application/json" else "no-store")
+        if etag:
+            self.send_header("ETag", etag)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; "
@@ -504,10 +520,15 @@ class Handler(BaseHTTPRequestHandler):
         name = "index.html" if path == "/" else path[1:]
         full = os.path.join(WEB, name)
         # Flat folder: a plain file name is the only thing ever served.
-        if not re.fullmatch(r"[a-z0-9_-]+\.[a-z]+", name) or not os.path.isfile(full):
+        if not re.fullmatch(r"[a-z0-9_-]+\.[a-z0-9]+", name) or not os.path.isfile(full):
             raise Problem(404, "Not found")
+        kind = TYPES.get(os.path.splitext(name)[1], "application/octet-stream")
+        info = os.stat(full)
+        etag = '"%x-%x"' % (info.st_mtime_ns, info.st_size)     # unchanged files are not sent again
+        if self.headers.get("If-None-Match") == etag:
+            return self.reply(304, b"", kind, etag)
         with open(full, "rb") as f:
-            self.reply(200, f.read(), TYPES.get(os.path.splitext(name)[1], "application/octet-stream"))
+            self.reply(200, f.read(), kind, etag)
 
     def api(self, path, query, body):
         app, post = self.app, self.command == "POST"
@@ -539,7 +560,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "stats":
                 return app.stats(user["id"], query.get("people") == ["1"])
             if post and path == "games":
-                return {"code": app.create(user, body.get("rules")).code}
+                return {"code": app.create(user, body.get("rules"), body.get("color")).code}
             if post and parts[0] == "games" and len(parts) == 2:
                 return app.act(app.get(parts[1]), user, body)
         raise Problem(404, "Not found")

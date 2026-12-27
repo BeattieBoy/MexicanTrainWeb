@@ -24,6 +24,7 @@ const saved = {
 
 let token = saved.get("token"), me = null, info = {};
 let numbers = saved.get("numbers") === "1", muted = saved.get("muted") === "1";
+fancy = saved.get("fancy") !== "0";
 let G = null, order = [], selected = null, polling = null, overlay = null, clockEnd = 0, seenRound = "", yardScroll = {};
 let toastTimer;
 
@@ -94,6 +95,20 @@ function sheet(...kids) {
   return h("div", { class: "veil", onclick: e => { if (e.target.classList.contains("veil")) showOverlay(null); } },
     h("div", { class: "sheet", role: "dialog", "aria-modal": "true" }, ...kids));
 }
+// Ask before doing something that matters, on a proper sign rather than a browser pop-up.
+function ask(title, text, yes, fn, no = "Never mind") {
+  showOverlay(sheet(h("h2", {}, title), h("p", {}, text),
+    h("div", { class: "foot" }, closeBtn(no), h("button", { id: "yes", class: "btn", onclick: guard(async () => { await fn(); showOverlay(null); }) }, yes))));
+}
+const askEnd = (code, lobby, done) => ask("End game " + code + "?",
+  lobby ? "This closes the game for everyone who has joined. The invite code will stop working."
+    : "This stops the game for everyone, for good. It can't be reopened, and it won't count in the scores or history.",
+  "End the game", async () => {
+    if (polling) polling.abort();
+    try { await api("games/" + code, { type: "end" }); } catch (e) { if (e.status !== 404) { if (G) enterGame(code); throw e; } }
+    done();
+  }, "Keep it running");
+
 addEventListener("keydown", e => { if (e.key === "Escape") { if (overlay) showOverlay(null); else if (selected != null) { selected = null; renderTable(); } } });
 
 function route() {
@@ -108,8 +123,41 @@ function route() {
 }
 function signedOut() { token = me = null; saved.set("token", null); route(); }
 
+/* ---------- fancy graphics ---------- */
+function setFancy(on) {
+  fancy = on;
+  saved.set("fancy", on ? "1" : "0");
+  document.documentElement.classList.toggle("fancy", on);
+  if (on && !setFancy.loaded) {                          // fetch the artwork early so nothing pops in
+    setFancy.loaded = ["car", "car2", "tile", "pips", "track", "ground", "planks", "stop", "clear", "puff", "loco10"].map(n => { const i = new Image(); i.src = `fx-${n}.webp`; return i; });
+  }
+}
+/* ---------- train colors ---------- */
+const colorOf = i => TRAIN_COLORS[G.players[i].color];
+const usualColor = () => { const c = saved.get("color"); return c == null ? undefined : +c; };
+function colorPicker(after) {
+  const mine = G.players[G.you].color;
+  return h("div", { class: "colors", role: "group", "aria-label": "Your train color" }, TRAIN_COLORS.map((color, c) => {
+    const owner = G.players.find((p, i) => p.color === c && i !== G.you && !p.bot);
+    const label = COLOR_NAMES[c] + (owner ? `, taken by ${owner.name}` : "");
+    return h("button", {
+      id: "color-" + c, type: "button", class: "swatch", style: `--c:${color}`, title: label, "aria-label": label,
+      "aria-pressed": String(c === mine), disabled: Boolean(owner),
+      onclick: guard(async () => {
+        if (c === G.players[G.you].color) return;
+        await act("color", { color: c });
+        saved.set("color", c);
+        if (after) after(c);
+      }),
+    }, c === mine ? "✓" : owner ? owner.name[0].toUpperCase() : "");
+  }));
+}
+
+const fancySwitch = (id, after) => h("input", { id, type: "checkbox", class: "switch", checked: fancy, onchange: e => { setFancy(e.target.checked); after(); } });
+
 /* ---------- menus ---------- */
 function poster() {
+  if (fancy) return h("header", { class: "poster" }, h("h1", { "aria-label": "Mexican Train" }, h("img", { src: "fx-logo.webp", alt: "", width: 1216, height: 493 })));
   const car = (a, b) => h("div", { class: "car on-rail" + (a === b ? " double" : "") }, art(tileSvg(a, b, a !== b, numbers)), h("div", { class: "wheels" }));
   return h("header", { class: "poster" }, art(sceneSvg()), h("h1", {}, "Mexican Train"),
     h("div", { class: "consist" }, h("div", { class: "on-rail line-loco", style: "width:calc(var(--s)*2.9)" }, art(locoSvg("#c8372d", 12))),
@@ -153,9 +201,11 @@ function topbar(title) {
       location.hash === "#/stats"
         ? h("button", { class: "btn small plain", onclick: () => go("#/") }, "Back to station")
         : h("button", { class: "btn small plain", onclick: () => go("#/stats") }, "Scores and history"),
+      h("label", { class: "fancy-toggle" }, "Fancy graphics", fancySwitch("home-fancy", route)),
       h("button", { class: "link", onclick: guard(async () => {
-        if (me.guest && !confirm("You're a guest. Signing out loses access to your games and results. Sign out anyway?")) return;
-        await api("logout", {}); signedOut();
+        const out = async () => { await api("logout", {}); signedOut(); };
+        if (!me.guest) return out();
+        ask("Sign out?", "You're a guest. Signing out loses access to your games and results.", "Sign out", out);
       }) }, "Sign out")));
 }
 
@@ -166,10 +216,11 @@ async function homePage() {
   const code = h("input", { id: "code", class: "code-input", maxlength: 5, autocomplete: "off", autocapitalize: "characters", required: true, "aria-label": "Invite code" });
   const where = g => g.status === "lobby" ? "Boarding" : g.status === "finished" ? "Arrived" : `Stop ${g.round} of ${g.rounds}`;
   show(h("main", { class: "page" }, poster(), topbar("Hello, " + me.name),
-    games.length > 0 && h("section", { style: "margin-bottom:18px" }, games.map(g =>
+    games.length > 0 && h("section", { style: "margin-bottom:18px" }, games.map(g => h("div", { class: "running" },
       h("button", { class: "ticket", onclick: () => go("#/g/" + g.code) },
         h("span", { class: "grow" }, h("b", {}, g.yourTurn ? "Your turn! " : "", where(g)), h("br"), h("span", { class: "muted" }, g.players.join(", "))),
-        h("span", { class: "stub" }, g.code)))),
+        h("span", { class: "stub" }, g.code)),
+      g.canEnd && h("button", { class: "btn small plain", "aria-label": "End game " + g.code, onclick: () => askEnd(g.code, g.status === "lobby", () => { toast("Game ended"); homePage(); }) }, "End game")))),
     h("div", { class: "cols" },
       h("section", { class: "card" }, h("h2", {}, "Start a game"),
         h("p", {}, "You'll get a code to share, choose the house rules, and can fill empty seats with computer players."),
@@ -177,12 +228,12 @@ async function homePage() {
           let rules = {};
           try { rules = JSON.parse(saved.get("rules")) || {}; } catch { /* first time */ }
           let r;
-          try { r = await api("games", { rules }); } catch (e) { if (e.status !== 400 || !Object.keys(rules).length) throw e; saved.set("rules", null); r = await api("games", { rules: {} }); }
+          try { r = await api("games", { rules, color: usualColor() }); } catch (e) { if (e.status !== 400 || !Object.keys(rules).length) throw e; saved.set("rules", null); r = await api("games", { rules: {}, color: usualColor() }); }
           go("#/g/" + r.code);
         }) }, "New game")),
       h("form", { class: "card", onsubmit: guard(async () => {
         const c = code.value.trim().toUpperCase();
-        await api("games/" + c, { type: "join" }).catch(e => { if (e.status !== 400 || !games.some(g => g.code === c)) throw e; });
+        await api("games/" + c, { type: "join", color: usualColor() }).catch(e => { if (e.status !== 400 || !games.some(g => g.code === c)) throw e; });
         go("#/g/" + c);
       }) }, h("h2", {}, "Join a game"), h("label", { class: "field" }, "Invite code", code), h("button", { class: "btn brass" }, "Join")))));
 }
@@ -269,7 +320,7 @@ async function enterGame(code) {
       if (ctl.signal.aborted) return;
       if (e.status === 409 && first) {                   // arrived by invite link
         first = false;
-        try { await api("games/" + code, { type: "join" }); continue; } catch (e2) { e = e2; }
+        try { await api("games/" + code, { type: "join", color: usualColor() }); continue; } catch (e2) { e = e2; }
       }
       if (e.status === 401) return signedOut();
       if (e.status && e.status < 500) { toast(e.message); return go("#/"); }
@@ -302,7 +353,15 @@ function receive(next) {
   if (mine && !wasMine) { whistle(); if (navigator.vibrate && !muted) navigator.vibrate(120); }
   if (mine && wasMine && added.length === 1 && !fresh) selected = added[0];      // offer the tile just drawn
   document.title = mine ? "● Your turn · Mexican Train" : "Mexican Train";
+  const over = G.status !== "playing" && G.roundWinner != null;
+  const leaves = over && departure.key !== roundKey();
+  if (leaves) departure = { key: roundKey(), at: prev && prev.status === "playing" ? Date.now() : 0, length: 0 };
   renderTable();
+  if (leaves && departure.at && !stillness.matches) {
+    whistle(true);
+    showTrack(G.roundWinner);
+  }
+  follow(prev);
 
   const key = G.round + G.status;
   if (G.status === "playing") {
@@ -310,9 +369,8 @@ function receive(next) {
     seenRound = key;
   } else if (seenRound !== key) {
     seenRound = key;
-    if (G.status === "finished" && G.winners.includes(G.you)) whistle(true);
     const code = G.code;
-    setTimeout(() => { if (G && G.code === code && G.status !== "playing" && G.round + G.status === key) showOverlay(roundSheet()); }, prev ? 1500 : 0);
+    setTimeout(() => { if (G && G.code === code && G.status !== "playing" && G.round + G.status === key) showOverlay(roundSheet()); }, !prev ? 0 : over && !stillness.matches ? departure.length + 300 : 1500);
   } else if (overlay === true && $(".round-sheet")) showOverlay(roundSheet());
 }
 
@@ -342,9 +400,10 @@ function renderLobby() {
       h("div", { class: "qr", html: qrSvg(url) })),
     h("div", { class: "cols" },
       h("section", { class: "card" }, h("h2", {}, `Players (${G.players.length} of ${G.maxPlayers})`),
-        h("ul", { class: "seats" }, G.players.map((p, i) => h("li", {}, art(locoSvg(TRAIN_COLORS[i], i + 1)),
+        h("ul", { class: "seats" }, G.players.map((p, i) => h("li", {}, art(locoSvg(colorOf(i), i + 1)),
           h("span", { class: "grow" }, h("b", {}, p.name), h("br"), h("span", { class: "muted" }, [i === G.host && "Host", p.bot && "Computer", i === G.you && "You", !p.online && "Away"].filter(Boolean).join(", ") || "Ready")),
           host && i !== G.you && h("button", { class: "link", onclick: guard(() => act("kick", { seat: i })) }, "Remove")))),
+        h("h3", {}, "Your train color"), colorPicker(),
         host ? h("div", { class: "row" },
           h("button", { class: "btn", disabled: G.players.length < 2, onclick: guard(() => act("start")) }, "All aboard: start"),
           h("button", { class: "btn plain", disabled: G.players.length >= G.maxPlayers, onclick: guard(() => act("addBot")) }, "Add computer player"))
@@ -399,8 +458,14 @@ function trackRow(i) {
       ? h("button", { onclick: e => { e.stopPropagation(); playMove(move); }, "aria-label": `Play on ${trainName(i)}` }, "Play")
       : h("span", { title: `Needs a ${value}` }, value));
   };
+  const rowsOf = k => {
+    for (; k != null; k = (kids[k] || [])[0]) {
+      const next = kids[k] || [];
+      if (split && dbl(train.nodes[k].tile) && next.length) return rowsOf(next[0]) + (next[1] == null ? 1 : rowsOf(next[1]));
+    }
+    return 1;
+  };
   const railEnd = () => h("div", { class: "rail-end on-rail" });
-  let forked = false;
   // Follow a chain, forking where a double has two branches (or could take a second).
   const chain = start => {
     const out = [];
@@ -409,13 +474,13 @@ function trackRow(i) {
       const isNew = G.lastPlay && G.lastPlay[0] === i && G.lastPlay[1] === k;
       out.push(h("div", {
         class: "car on-rail" + (d ? " double" : "") + (isNew ? " new" : "") + (G.doubles.some(x => x[0] === i && x[1] === k) ? " open-double" : ""),
-        role: "img", "aria-label": `${n.in} ${n.out}`,
-      }, art(tileSvg(n.in, n.out, !d, numbers)), h("div", { class: "wheels" })));
-      if (!next.length) { out.push(need(k, n.out)); break; }
+        "data-k": k, role: "img", "aria-label": `${n.in} ${n.out}`,
+      }, fancy ? art(carArt(n.in, n.out, numbers)) : [art(tileSvg(n.in, n.out, !d, numbers)), h("div", { class: "wheels" })]));
+      if (!next.length) { out.push(need(k, n.out), railEnd()); break; }
       if (split && d) {
-        out.push(h("div", { class: "fork" }, next.map(c => h("div", { class: "branch" }, chain(c), railEnd())),
-          next.length === 1 && h("div", { class: "branch" }, need(k, n.out), railEnd())));
-        forked = true;
+        const below = next.length === 2 ? rowsOf(next[1]) : 1;            // how far up the siding climbs
+        out.push(h("div", { class: "fork", style: `--k:${below}` }, fancy && h("i", { class: "siding", style: `background-image:url(fx-siding${Math.min(below, 3)}.webp)` }), h("div", { class: "branch" }, chain(next[0])),
+          h("div", { class: "branch" }, !fancy && h("i", { class: "siding", html: SIDING_SVG }), h("div", { class: "lead on-rail" }), next.length === 2 ? chain(next[1]) : [need(k, n.out), railEnd()])));
         break;
       }
       k = next[0];
@@ -424,12 +489,14 @@ function trackRow(i) {
   };
 
   const away = p && !p.bot && !p.online && !p.auto;
+  const leaving = departing(i);
   const row = h("section", {
-    class: "track" + (i === G.turn && G.status === "playing" ? " active" : "") + (moves.length ? " can" : ""), "data-train": i,
+    class: "track" + (leaving ? " departing" : "") + (i === G.turn && G.status === "playing" ? " active" : "") + (moves.length ? " can" : "") + (mex ? " mexican" : ""), "data-train": i,
+    style: `--c:${mex ? MEXICAN_COLOR : colorOf(i)}`,
     "aria-label": trainName(i), onclick: () => { if (moves.length === 1) playMove(moves[0]); },
   },
     h("div", { class: "plate" }, h("b", {}, trainName(i)),
-      h("span", { class: "tag" + (!mex && train.open ? " warn" : "") }, mex ? (open ? "open to all" : "not open yet") : train.open ? "open to all" : "closed"),
+      h("span", { class: "tag" + (!mex && train.open ? " warn" : "") }, leaving ? "departing" : mex ? (open ? "open to all" : "not open yet") : train.open ? "open to all" : "closed"),
       h("span", { class: "grow" }),
       p && (p.count === 1 && G.status === "playing"
         ? h("span", { class: "crossing" }, h("i"), "1 tile left", h("i"))
@@ -437,8 +504,8 @@ function trackRow(i) {
       p && p.bank != null && h("span", { class: "tag bank" + (p.bank < 30 ? " warn" : ""), "data-bank": i }, "⏱ " + mmss(p.bank)),
       p && p.auto && h("span", { class: "tag" }, "on autopilot"),
       away && h("button", { class: "btn small brass away", onclick: e => { e.stopPropagation(); guard(() => act("autopilot", { seat: i }))(); } }, "Away: let computer play")),
-    h("div", { class: "line" }, art(signalSvg(open), "post"), h("div", { class: "on-rail" }, art(locoSvg(mex ? MEXICAN_COLOR : TRAIN_COLORS[i], G.engine, mex))),
-      kids[-1] ? chain(kids[-1][0]) : need(-1, G.engine), !forked && railEnd()));
+    h("div", { class: "line" }, art(signalSvg(open || leaving), "post"), h("div", { class: "run" }, h("div", { class: "on-rail" }, art(locoSvg(mex ? MEXICAN_COLOR : colorOf(i), G.engine, mex))),
+      kids[-1] ? chain(kids[-1][0]) : [need(-1, G.engine), railEnd()])));
   return row;
 }
 
@@ -459,7 +526,7 @@ function renderTable() {
   // Without hints, a missing Draw button would give away that something fits. Offer it; the server checks.
   const offerDraw = G.canDraw || (!hints && mine && G.boneyard > 0 && !G.canStop);
   const width = innerWidth, count = order.length;
-  const size = width < 560 ? (count > 24 ? 29 : count > 16 ? 33 : 38) : count > 24 ? 36 : 44;
+  const size = fancy && width >= 560 ? (count > 24 ? 40 : count > 16 ? 48 : 56) : width < 560 ? (count > 24 ? 29 : count > 16 ? 33 : 38) : count > 24 ? 36 : 44;
   const hand = h("div", { class: "hand" + (mine ? " turn" : ""), style: `--h:${size}px`, "aria-label": "Your tiles" }, order.map(o =>
     h("button", {
       id: "tile-" + o.t, "data-tile": o.t, "aria-pressed": String(selected === o.t), "aria-label": `${lo(o.t)} ${hi(o.t)}${playable.has(o.t) ? ", playable" : ""}`,
@@ -494,9 +561,115 @@ function renderTable() {
     l.scrollLeft = old && old.n === len ? old.x : l.scrollWidth;
     if (old && old.n === len) t.querySelectorAll(".new").forEach(c => c.classList.replace("new", "newest"));   // animate once
   });
+  driveOff();
   tickClock();
 }
 const mmss = s => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+// Bring a train into view if any of its row is cut off by the edge of the yard.
+let followed = { turn: "", play: "", at: 0 };
+const WATCH = 1000;                                      // time to see a tile land before moving on
+function follow(prev) {
+  if (G.status !== "playing") return;
+  const turn = `${G.code} ${G.round} ${G.turnNo}`, play = G.code + G.round + JSON.stringify(G.lastPlay);
+  const newTurn = turn !== followed.turn, played = prev && G.lastPlay && play !== followed.play;
+  if (newTurn || played) followed = { turn, play, at: Date.now(), watch: played ? G.lastPlay[0] : null, next: newTurn };
+  keepFollowing();
+}
+// Updates rebuild the table, which would stop a glide halfway, so this runs again after each one.
+function keepFollowing() {
+  if (!G || G.status !== "playing") return;
+  clearTimeout(followed.timer);
+  const since = Date.now() - followed.at, wait = followed.watch == null ? 0 : WATCH;
+  if (since < wait) {
+    showTrack(followed.watch);
+    followed.timer = setTimeout(keepFollowing, wait - since);
+  } else if (followed.next && since < wait + 900) showTrack(G.turn);
+}
+function showTrack(i) {
+  const yard = $(".yard"), track = $(`.track[data-train="${i}"]`);
+  if (!yard || !track) return;
+  const y = yard.getBoundingClientRect(), t = track.getBoundingClientRect(), pad = 8;
+  const above = t.top - y.top - pad, below = t.bottom - y.bottom + pad;
+  // A row taller than the yard (a train with many branches) lines up at its top.
+  const by = above < 0 ? above : below > 0 ? Math.min(below, above) : 0;
+  if (Math.abs(by) > 1) yard.scrollBy({ top: by, behavior: matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth" });
+}
+
+/* ---------- the winner's train leaves the station ---------- */
+let departure = { key: "", at: 0, length: 0 };
+const stillness = matchMedia("(prefers-reduced-motion:reduce)");
+const roundKey = () => `${G.code} ${G.round}`;
+const departing = i => G.status !== "playing" && G.roundWinner === i && departure.key === roundKey() && !stillness.matches;
+const PULL_OUT = 1100;                                   // a moment to bring the engine into view first
+
+// The longest run of coupled cars behind the engine, as node numbers.
+function longestCut(nodes) {
+  const best = nodes.map((_, k) => [k]);
+  let all = [];
+  for (let k = nodes.length - 1; k >= 0; k--) {          // children always come after their parent
+    const up = nodes[k].parent;
+    if (up < 0) all = best[k];
+    else if (best[k].length + 1 > best[up].length) best[up] = [up, ...best[k]];
+  }
+  return all;
+}
+// Points along a siding, from the start of the fork up to the level `climb` pixels higher.
+function climbPoints(siding, climb) {
+  const width = siding.getBoundingClientRect().width;
+  if (!fancy) return Array.from({ length: 21 }, (_, n) => {          // the curve in SIDING_SVG
+    const t = n / 20, a = 3 * (1 - t) ** 2 * t, b = 3 * (1 - t) * t * t, c = t ** 3;
+    return [width * (.6 * a + .4 * b + c), climb * (b + c)];
+  });
+  // The same two arcs as switch() in artwork/kit.py: leave the main line, climb, level off.
+  const u = parseFloat(getComputedStyle(siding).getPropertyValue("--s")), end = width / u - .6, top = 78 * Math.PI / 180;
+  const bend = Array.from({ length: 11 }, (_, n) => [2.2 * Math.sin(top * n / 10) * u, 1.1 * (1 - Math.cos(top * n / 10)) * u]);
+  return [...bend.map(([x, y]) => [.45 * u + x, y]), ...bend.reverse().map(([x, y]) => [end * u - x, climb - y])];
+}
+// Run the winner's engine and its longest string of cars along the rails and off the screen.
+function driveOff() {
+  const i = G.roundWinner;
+  if (i == null || !departing(i)) return;
+  const line = $(`.track[data-train="${i}"] .line`), run = line.querySelector(".run"), since = Date.now() - departure.at;
+  if (since < PULL_OUT) line.scrollTo({ left: 0, behavior: "smooth" }); else line.scrollLeft = 0;
+  const left = run.getBoundingClientRect().left;
+  const cars = longestCut(G.trains[i].nodes).map(k => run.querySelector(`[data-k="${k}"]`));
+  // The route from the far left to the last car, as [x, height] points.
+  const route = [[-1e5, 0]];
+  let height = 0;
+  for (const car of cars) {
+    const fork = car.parentElement.parentElement;
+    if (!fork.classList.contains("fork") || car.previousElementSibling && car.previousElementSibling.classList.contains("car") || car.parentElement !== fork.querySelector(":scope > .branch")) continue;
+    const [up, down] = fork.querySelectorAll(":scope > .branch"), siding = fork.querySelector(fancy ? ":scope > .siding" : ":scope > .branch:last-child > .siding");
+    const climb = down.getBoundingClientRect().bottom - up.getBoundingClientRect().bottom, x = fork.getBoundingClientRect().left - left;
+    route.push(...climbPoints(siding, climb).map(([px, py]) => [x + px, height + py]));
+    height += climb;
+  }
+  route.push([1e5, height]);
+  const dist = [0];
+  for (let n = 1; n < route.length; n++) dist.push(dist[n - 1] + Math.hypot(route[n][0] - route[n - 1][0], route[n][1] - route[n - 1][1]));
+  const along = (from, to, v) => {                       // both lists rise, so interpolate between neighbours
+    let n = 1;
+    while (n < route.length - 1 && from(n) < v) n++;
+    const f = (v - from(n - 1)) / (from(n) - from(n - 1) || 1);
+    return to(n - 1) + (to(n) - to(n - 1)) * f;
+  };
+  const moving = [run.firstElementChild, ...cars].map(el => {
+    const r = el.getBoundingClientRect(), x = r.left - left + r.width / 2;
+    return { el, x, w: r.width, s: along(n => route[n][0], n => dist[n], x) };
+  });
+  const last = moving[moving.length - 1], total = last.s + last.w - along(n => route[n][0], n => dist[n], -run.offsetLeft - 20);
+  const time = Math.min(7000, 2600 + total * 1.6);
+  departure.length = PULL_OUT + time;
+  for (const { el, x, s } of moving) {
+    const y = along(n => dist[n], n => route[n][1], s), steps = height ? 90 : 1;
+    const frames = Array.from({ length: steps + 1 }, (_, n) => {
+      const at = s - total * n / steps;
+      return { transform: `translate(${(along(m => dist[m], m => route[m][0], at) - x).toFixed(1)}px,${(y - along(m => dist[m], m => route[m][1], at)).toFixed(1)}px)` };
+    });
+    const a = el.animate(frames, { duration: time, delay: PULL_OUT, fill: "both", easing: "cubic-bezier(.55,0,.8,.6)" });
+    a.currentTime = since;
+  }
+}
 function tickClock() {
   const c = $(".clock");
   if (!c || !clockEnd) return;
@@ -579,15 +752,18 @@ const logSheet = () => sheet(h("h2", {}, "Recent moves"), h("ol", { class: "log"
 function menuSheet() {
   const toggle = (id, label, on, set) => h("div", { class: "rule" }, h("label", { for: id }, label), h("input", { id, type: "checkbox", class: "switch", checked: on, onchange: e => set(e.target.checked) }));
   return sheet(h("h2", {}, "Game " + G.code),
+    h("div", { class: "rule" }, h("label", { for: "opt-fancy" }, "Fancy graphics", h("small", {}, "Turn off for the simple look, or if this device feels slow")), fancySwitch("opt-fancy", renderTable)),
     toggle("opt-num", "Show numbers instead of dots", numbers, v => { numbers = v; saved.set("numbers", v ? "1" : "0"); renderTable(); }),
     toggle("opt-snd", "Sounds", !muted, v => { muted = !v; saved.set("muted", v ? "0" : "1"); if (v) whistle(); }),
+    h("h3", {}, "Your train color"),
+    colorPicker(c => { G.players[G.you].color = c; renderTable(); showOverlay(menuSheet()); }),
     h("h3", {}, "House rules in this game"), rulesForm(G.rules, false),
     h("div", { class: "foot" },
       h("button", { class: "btn plain", onclick: () => go("#/") }, "Back to station"),
-      G.status !== "finished" && h("button", { class: "btn plain", onclick: guard(async () => {
-        if (!confirm("Leave the game? The computer will play for you until you come back.")) return;
+      G.status !== "finished" && h("button", { class: "btn plain", onclick: () => ask("Leave the game?", "The computer will play for you until you come back.", "Leave game", async () => {
         polling.abort(); await act("leave"); go("#/");
-      }) }, "Leave game"),
+      }, "Keep playing") }, "Leave game"),
+      G.canEnd && h("button", { id: "end-game", class: "btn", onclick: () => askEnd(G.code, false, () => { toast("Game ended"); go("#/"); }) }, "End game"),
       closeBtn("Keep playing")));
 }
 function roundSheet() {
@@ -611,6 +787,7 @@ function roundSheet() {
 }
 
 /* ---------- start ---------- */
+setFancy(fancy);
 addEventListener("hashchange", route);
 addEventListener("resize", () => { if (G && G.status !== "lobby") renderTable(); });
 (async () => {

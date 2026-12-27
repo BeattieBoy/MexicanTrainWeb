@@ -45,6 +45,12 @@ standings, and a guest can become an account later without losing results. Every
 in `data/mexican-train.db`; copy the `data` folder while the server is stopped to back
 it up or move it. Games in progress survive a restart.
 
+## Train colors
+
+Everyone picks one of ten colors in the lobby, or later from the game menu. Two people can't
+have the same one; a computer player switches color if you want theirs. Your choice is
+remembered on that device. Green belongs to the Mexican Train.
+
 ## House rules
 
 The host sets these before the game starts.
@@ -74,6 +80,20 @@ it is used up, they get 10 seconds a turn.
 
 If someone drops out, anyone can hand their seat to the computer. They take it back by
 reopening the game.
+
+## Ending a game
+
+The host can close a game for good from the game menu or the home page. If the host has left,
+anyone still in it can. A game ended early isn't added to the scores or history.
+
+## Graphics
+
+**Fancy graphics** is on by default. Each player can switch it off for their own device, on
+the home page or in the game menu, to get a simpler look that suits slow devices. All the
+artwork is in `web/` (about 1 MB), so it travels with the project.
+
+The locomotives, wagons, track and scenery are 3D models rendered to images. `artwork/`
+has the source; you only need it to change the artwork.
 
 ## Code
 
