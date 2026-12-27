@@ -484,6 +484,13 @@ class Handler(BaseHTTPRequestHandler):
             size = -1
         if not 0 <= size <= 20000:
             self.close_connection = True
+            # Closing with unread data resets the connection and can lose the reply.
+            left = min(max(size, 0), 1 << 20)
+            while left > 0:
+                chunk = self.rfile.read(min(left, 65536))
+                if not chunk:
+                    break
+                left -= len(chunk)
             raise Problem(413, "Request too large")
         try:
             body = json.loads(self.rfile.read(size) or b"{}")

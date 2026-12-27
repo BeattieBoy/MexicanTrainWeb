@@ -48,9 +48,10 @@ function locoSvg(color, plate, mexican) {
 <path d="M109 48h13" stroke="#201d1b" stroke-width="4"/>${wheel(30, 56, 7)}${wheel(54, 53, 10)}${wheel(78, 53, 10)}${wheel(101, 56, 7)}<path d="M54 56h26" stroke="#e2a83e" stroke-width="3" stroke-linecap="round"/></svg>`;
 }
 
-// A railway semaphore: arm level is stop, arm dropped is clear.
+// A railway semaphore, as tall as a locomotive: arm level is stop, arm dropped is clear.
 function signalSvg(open) {
-  return `<svg class="signal" viewBox="0 0 30 34" aria-hidden="true"><path d="M8 4v28M3 32h10" stroke="#cbbd9a" stroke-width="3"/><g transform="rotate(${open ? 38 : 0} 8 9)"><rect x="7" y="5" width="21" height="8" rx="1.500" fill="${open ? "#3fae6a" : "#d8453a"}"/><path d="M22 5v8" stroke="#fff" stroke-width="3"/></g><circle cx="8" cy="9" r="4" fill="${open ? "#8df0b2" : "#ff9a8f"}"/></svg>`;
+  const arm = open ? "#3fae6a" : "#d8453a", lamp = open ? "#8df0b2" : "#ff9a8f";
+  return `<svg class="signal" viewBox="0 0 40 64" aria-hidden="true"><path d="M10 6v54" stroke="#cbbd9a" stroke-width="4"/><path d="M10 1l3 5H7z" fill="#e2a83e"/><path d="M2 58h16v5H2z" fill="#201d1b"/><path d="M6 30h8M6 38h8M6 46h8" stroke="#8f8468" stroke-width="2"/><g transform="rotate(${open ? 42 : 0} 10 14)"><path d="M10 8.500h28l-3 5.500 3 5.500H10z" fill="${arm}"/><path d="M28 8.500v11" stroke="#fff" stroke-width="4"/></g><circle cx="10" cy="14" r="6" fill="#201d1b"/><circle cx="10" cy="14" r="4" fill="${lamp}"/></svg>`;
 }
 
 function sceneSvg() {

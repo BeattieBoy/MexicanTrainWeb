@@ -230,6 +230,8 @@ const RULES = [
   ["finishOnDouble", "Can go out on a double", "Off: you have to cover your last double to win the round"],
   ["mustPlay", "Must play if you can", "Off: you may draw or pass even with a playable tile"],
   ["drawUntil", "Draw until you can play", "Off: draw one tile, then pass"],
+  ["showMoves", "Show available moves", "Highlights the dominoes in your hand that can be played"],
+  ["autoArrange", "Auto-Arrange", "Adds a button that sorts your dominoes into the longest train you can make"],
   ["doubleBlank", "Double blank penalty", "Points if you're caught holding it", [[0, "None"], [25, "25 points"], [50, "50 points"]]],
   ["handSize", "Starting tiles", "", [[0, "Standard for the group"], [7, "7"], [9, "9"], [10, "10"], [11, "11"], [12, "12"], [13, "13"], [15, "15"], [17, "17"]]],
   ["clock", "Turn timer", "Limit each turn, or give everyone one chess-style clock for the whole game", [["none", "No limit"], ["turn", "Time per turn"], ["game", "Chess clock"]]],
@@ -375,15 +377,17 @@ function statusText() {
   if (G.status === "finished") return "End of the line";
   if (G.status === "roundEnd") return G.roundWinner == null ? "Round blocked" : `${G.roundWinner === G.you ? "You win" : G.players[G.roundWinner].name + " wins"} the round`;
   if (G.turn !== G.you) return `${who.name} is playing` + (G.doubles.length ? ` · cover the ${doubleValue()}` : "");
-  if (G.doubles.length && G.legal.length) return `Your turn: cover the double ${doubleValue()}`;
+  if (G.doubles.length && (G.legal.length || !G.rules.showMoves)) return `Your turn: cover the double ${doubleValue()}`;
   if (G.canStop) return "Keep going on your train, or stop here";
-  if (G.legal.length) return selected != null && spots(selected).length ? "Now tap where it goes" : "Your turn: pick a tile";
+  if (selected != null && spots(selected).length) return "Now tap where it goes";
+  if (!G.rules.showMoves) return G.boneyard ? "Your turn: play or draw" : "Your turn";
+  if (G.legal.length) return "Your turn: pick a tile";
   return G.canDraw ? "Nothing fits: draw a tile" : "Your turn";
 }
 
 function trackRow(i) {
   const train = G.trains[i], mex = i === G.players.length, p = G.players[i];
-  const open = mex ? G.mexicanOpen : i === G.you || train.open;
+  const open = mex ? G.mexicanOpen : train.open;          // open to the other players
   const moves = selected == null ? [] : spots(selected).filter(m => m[1] === i);
   const kids = {};
   train.nodes.forEach((n, k) => (kids[n.parent] = kids[n.parent] || []).push(k));
@@ -424,14 +428,16 @@ function trackRow(i) {
     class: "track" + (i === G.turn && G.status === "playing" ? " active" : "") + (moves.length ? " can" : ""), "data-train": i,
     "aria-label": trainName(i), onclick: () => { if (moves.length === 1) playMove(moves[0]); },
   },
-    h("div", { class: "plate" }, art(signalSvg(open)), h("b", {}, trainName(i)),
-      h("span", { class: "tag" + (!mex && train.open ? " warn" : "") }, mex ? (open ? "open to all" : "not open yet") : train.open ? "open to all" : i === G.you ? "" : "closed"),
+    h("div", { class: "plate" }, h("b", {}, trainName(i)),
+      h("span", { class: "tag" + (!mex && train.open ? " warn" : "") }, mex ? (open ? "open to all" : "not open yet") : train.open ? "open to all" : "closed"),
       h("span", { class: "grow" }),
-      p && h("span", { class: "tag" + (p.count === 1 ? " warn" : "") }, plural(p.count, "tile")),
+      p && (p.count === 1 && G.status === "playing"
+        ? h("span", { class: "crossing" }, h("i"), "1 tile left", h("i"))
+        : h("span", { class: "tag" }, plural(p.count, "tile"))),
       p && p.bank != null && h("span", { class: "tag bank" + (p.bank < 30 ? " warn" : ""), "data-bank": i }, "⏱ " + mmss(p.bank)),
       p && p.auto && h("span", { class: "tag" }, "on autopilot"),
       away && h("button", { class: "btn small brass away", onclick: e => { e.stopPropagation(); guard(() => act("autopilot", { seat: i }))(); } }, "Away: let computer play")),
-    h("div", { class: "line" }, h("div", { class: "on-rail" }, art(locoSvg(mex ? MEXICAN_COLOR : TRAIN_COLORS[i], G.engine, mex))),
+    h("div", { class: "line" }, art(signalSvg(open), "post"), h("div", { class: "on-rail" }, art(locoSvg(mex ? MEXICAN_COLOR : TRAIN_COLORS[i], G.engine, mex))),
       kids[-1] ? chain(kids[-1][0]) : need(-1, G.engine), !forked && railEnd()));
   return row;
 }
@@ -449,13 +455,15 @@ function renderTable() {
   const mine = G.turn === G.you && G.status === "playing", n = G.players.length;
   // Your train, the Mexican Train, then everyone else in playing order.
   const rows = [G.you, n, ...Array.from({ length: n - 1 }, (_, k) => (G.you + 1 + k) % n)];
-  const playable = new Set(G.legal.map(m => m[0]));
+  const hints = G.rules.showMoves, playable = new Set(hints ? G.legal.map(m => m[0]) : []);
+  // Without hints, a missing Draw button would give away that something fits. Offer it; the server checks.
+  const offerDraw = G.canDraw || (!hints && mine && G.boneyard > 0 && !G.canStop);
   const width = innerWidth, count = order.length;
   const size = width < 560 ? (count > 24 ? 29 : count > 16 ? 33 : 38) : count > 24 ? 36 : 44;
   const hand = h("div", { class: "hand" + (mine ? " turn" : ""), style: `--h:${size}px`, "aria-label": "Your tiles" }, order.map(o =>
     h("button", {
       id: "tile-" + o.t, "data-tile": o.t, "aria-pressed": String(selected === o.t), "aria-label": `${lo(o.t)} ${hi(o.t)}${playable.has(o.t) ? ", playable" : ""}`,
-      class: [selected === o.t && "sel", mine && (playable.has(o.t) ? "ok" : "dud"), o.run && "linked"].filter(Boolean).join(" "),
+      class: [selected === o.t && "sel", hints && mine && (playable.has(o.t) ? "ok" : "dud"), o.run && "linked"].filter(Boolean).join(" "),
       onclick: e => { if (e.detail === 0) pickTile(o.t); },                // keyboard; pointers go through startDrag
       onpointerdown: e => startDrag(e, o),
     }, art(o.flip ? tileSvg(hi(o.t), lo(o.t), false, numbers) : tileSvg(lo(o.t), hi(o.t), false, numbers)))));
@@ -474,9 +482,9 @@ function renderTable() {
       h("div", { class: "tools" },
         h("button", { class: "news", title: "Show recent moves", onclick: () => showOverlay(logSheet()) }, G.log[G.log.length - 1] || ""),
         G.status !== "playing" && h("button", { class: "btn small", onclick: () => showOverlay(roundSheet()) }, "Show results"),
-        G.canDraw && h("button", { id: "draw", class: "btn " + (G.legal.length ? "plain" : ""), onclick: guard(() => act("draw")) }, "Draw"),
+        offerDraw && h("button", { id: "draw", class: "btn " + (G.legal.length || !hints ? "plain" : ""), onclick: guard(() => act("draw")) }, "Draw"),
         G.canPass && h("button", { id: "pass", class: "btn brass", onclick: guard(() => act("pass")) }, G.canStop ? "Stop here" : "Pass"),
-        h("button", { id: "arrange", class: "btn small plain", onclick: arrange }, "Arrange")),
+        G.rules.autoArrange && h("button", { id: "arrange", class: "btn small plain", onclick: arrange }, "Arrange")),
       hand)));
 
   $(".yard").scrollTop = top;

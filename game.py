@@ -21,6 +21,8 @@ DEFAULT_RULES = {
     "finishOnDouble": True,  # may go out on an uncovered double
     "mustPlay": True,        # may not draw while holding a playable tile
     "drawUntil": False,      # keep drawing until something is playable
+    "showMoves": False,      # the page highlights playable tiles in your hand
+    "autoArrange": False,    # the page offers the Arrange button
     "doubleBlank": 0,        # penalty for being caught with 0|0: 0, 25, 50
     "clock": "none",         # "none" | "turn" (limit per turn) | "game" (chess clock)
     "turnSeconds": 60,       # used by "turn"
@@ -352,8 +354,10 @@ class Game:
 
     def draw(self, pi):
         self.check_turn(pi)
-        if not self.can_draw(self.legal()):
-            raise RuleError("You can't draw right now")
+        moves = self.legal()
+        if not self.can_draw(moves):
+            raise RuleError("You have a tile you can play" if moves and self.rules["mustPlay"]
+                            else "You can't draw right now")
         self.me["hand"].append(self.boneyard.pop())
         self.drawn, self.passes = True, 0
         self.say("%s drew a tile." % self.me["name"])

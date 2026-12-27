@@ -99,13 +99,20 @@ summary{cursor:pointer;padding:8px 0}
 .track.active{border-color:var(--brass)}
 .track.can{border-color:#8df0b2;cursor:pointer}
 .track.over{background:#2c6556}
-.plate{display:flex;align-items:center;gap:7px;padding:4px 10px 0;font-size:14px;min-height:28px}
-.plate .signal{width:19px;height:22px;flex:none}
-.plate b{font-family:var(--slab);font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.plate{display:flex;flex-wrap:wrap;align-items:center;gap:2px 7px;padding:4px 10px 0;font-size:14px;min-height:28px}
+.plate b{max-width:100%;font-family:var(--slab);font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .plate .tag{color:var(--mist);white-space:nowrap}
 .plate .tag.warn{color:#ffd987;font-weight:700}
-.plate .away{padding:2px 9px;min-height:28px}
-.line{display:flex;align-items:flex-end;overflow-x:auto;overflow-y:hidden;padding:0 0 0 8px;scrollbar-width:thin;scrollbar-color:#5c8278 transparent;-webkit-overflow-scrolling:touch}
+/* Down to one tile: a level-crossing sign with alternating red lamps */
+.crossing{flex:none;display:inline-flex;align-items:center;gap:7px;margin-top:3px;padding:3px 8px;background:#0b0b0b;color:#fff;border:2px solid #f5e8cb;border-radius:20px;font:800 14px/1.2 var(--text);white-space:nowrap}
+.crossing i{width:13px;height:13px;border-radius:50%;background:#ff3b2f;box-shadow:0 0 9px 2px #ff3b2f;animation:lamp 1s steps(1) infinite}
+.crossing i:last-child{animation-delay:-.5s}
+@keyframes lamp{50%{background:#4a1512;box-shadow:none}}
+.plate .away{white-space:nowrap;padding:2px 9px;min-height:28px}
+.line{display:flex;align-items:flex-end;overflow-x:auto;overflow-y:hidden;background:inherit;scrollbar-width:thin;scrollbar-color:#5c8278 transparent;-webkit-overflow-scrolling:touch}
+/* The signal stays in view at the head of the line while a long train scrolls past behind it. */
+.post{position:sticky;left:0;z-index:2;flex:none;align-self:stretch;display:flex;align-items:flex-end;padding:0 4px 3px 8px;background:inherit}
+.post .signal{width:calc(var(--s)*1.300);height:calc(var(--s)*2.080)}
 .line .loco{width:calc(var(--s)*2.900);margin-bottom:5px}
 .on-rail{flex:none;padding-bottom:3px;background:
   linear-gradient(#cfd3d2,#cfd3d2) 0 calc(100% - 7px)/100% 2px no-repeat,

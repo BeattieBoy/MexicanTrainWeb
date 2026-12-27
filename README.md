@@ -62,6 +62,8 @@ The host sets these before the game starts.
 | Can go out on a double | On |
 | Must play if you can | On |
 | Draw until you can play | Off |
+| Show available moves: highlight the dominoes in your hand that can be played | Off |
+| Auto-Arrange: a button that sorts your dominoes into the longest train you can make | Off |
 | Double blank penalty: none, 25 or 50 | None |
 | Starting tiles | Standard for the group |
 | Turn timer: none / time per turn / chess clock | None |

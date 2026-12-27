@@ -193,6 +193,13 @@ class Rules(unittest.TestCase):
         g.run_clock(g.clock_at + 6)
         self.assertTrue(g.out_of_time())
 
+    def test_player_aids_are_off_by_default_and_draw_explains_itself(self):
+        g = rigged({}, [[(12, 3), (4, 5)], [(12, 1), (0, 1)]], boneyard=[(7, 7)])
+        self.assertFalse(g.rules["showMoves"])
+        self.assertFalse(g.rules["autoArrange"])
+        with self.assertRaisesRegex(RuleError, "tile you can play"):
+            g.draw(0)
+
     def test_auto_hands_fit(self):
         for top, most in SETS.items():
             for n in range(2, most + 1):
