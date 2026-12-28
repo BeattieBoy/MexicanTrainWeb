@@ -8,7 +8,7 @@
 
 .fancy{
   --slab:"Alfa Slab One",Rockwell,serif;--text:Barlow,"Segoe UI",system-ui,sans-serif;--sign:"Barlow Condensed","Arial Narrow",sans-serif;
-  --s:38px;--u:var(--s);--gold:#e9b85a;--night:#1d120c;--deep:#160e0a;--panel:#3a2416;--mist:#e2c9a4;--line:#7a5836;
+  --s:38px;--u:var(--s);--plate:0px;--ground:940px;--gold:#e9b85a;--night:#1d120c;--deep:#160e0a;--panel:#3a2416;--mist:#e2c9a4;--line:#7a5836;
 }
 .fancy body{background-color:#1d120c;background-image:linear-gradient(#1a0f09c4,#120a06ec),url(fx-planks.webp);background-size:auto,900px}
 .fancy h1,.fancy h2,.fancy h3,.fancy .topbar b{font-weight:400;letter-spacing:.01em}
@@ -108,11 +108,12 @@
 .fancy .head .fact b{display:inline-block;margin-left:3px;padding:3px 8px;border-radius:4px;color:#ffe9bd;font:700 20px/1.150 var(--sign);background:linear-gradient(#33302e 0 48%,#000 48% 52%,#262321 52%);box-shadow:inset 0 0 3px #000,0 0 0 1px #0a0706,0 1px 0 1px #b98a4a66}
 .fancy .status{position:relative;z-index:2;background:linear-gradient(#22201e 0 49%,#0b0a0a 49% 52%,#1b1917 52%);color:#ffc95e;border:0;border-bottom:3px solid #8a5f2c;font:700 20px/1.250 var(--sign);letter-spacing:.05em;text-transform:uppercase;text-shadow:0 0 8px #ff9d2e80;box-shadow:0 6px 14px #0008}
 .fancy .status.mine{background:linear-gradient(#ffdf8e 0 49%,#c98f2c 49% 52%,#f0ba4c 52%);color:#3a1d06;text-shadow:0 1px 0 #fff8}
-.fancy .yard{background:url(fx-ground.webp) 50% 0/940px;padding:12px 0 20px;gap:10px 0;box-shadow:inset 0 0 90px #3a1a0899;background-attachment:local;overflow-x:hidden}
+.fancy .yard{background:url(fx-ground.webp) 50% 0/var(--ground);padding:12px 0 20px;gap:10px 0;box-shadow:inset 0 0 90px #3a1a0899;background-attachment:local;overflow-x:hidden}
 .fancy .track{background:none;border:0;border-radius:0;isolation:isolate}
-.fancy .track.active::before{content:"";position:absolute;inset:-6px 0;z-index:-1;background:radial-gradient(50% 50% at 50% 50%,#ffe7a08c,#ffe09058 55%,#ffd98000)}
-.fancy .track.can .line{background:radial-gradient(50% 50% at 50% 50%,#9dffc57a,#9dffc500)}
-.fancy .track.over{background:radial-gradient(60% 80% at 50% 60%,#b9ffd680,#0000)}
+.fancy .track.active::before{content:"";position:absolute;inset:-6px 0;z-index:-2;background:radial-gradient(50% 50% at 50% 50%,#ffe7a08c,#ffe09058 55%,#ffd98000)}
+.fancy .track.can .line{background:radial-gradient(50% 50% at 50% 50%,#9dffc57a,#9dffc500) 0 100%/100% calc(100% - var(--plate)) no-repeat}
+.fancy .track.over{background:none}
+.fancy .track.over .line{background:radial-gradient(60% 80% at 50% 60%,#b9ffd680,#0000)}
 .fancy .plate{position:relative;z-index:2;padding:2px 14px 0;gap:4px 9px}
 .fancy .plate b{font:700 19px/1.1 var(--sign);letter-spacing:.05em;text-transform:uppercase;color:#fff8e6;padding:5px 18px 5px;border-radius:5px;text-shadow:0 1px 2px #0008;
   background:radial-gradient(circle at 7px 50%,#f4e3b8 0 2px,#0000 2.5px),radial-gradient(circle at calc(100% - 7px) 50%,#f4e3b8 0 2px,#0000 2.5px),linear-gradient(#ffffff45,#ffffff00 45%,#0000 60%,#0000003a),var(--c);
@@ -122,8 +123,8 @@
 .fancy .plate .tag.warn{color:#8dffb8;background:#0d3a22e0}
 .fancy .plate .tag.bank.warn{color:#ffb29f;background:#5a130ae0}
 .fancy .crossing{font:700 16px/1.150 var(--sign);letter-spacing:.05em;text-transform:uppercase;border-radius:6px;border-color:#fff;background:linear-gradient(#2b2b2b,#060606);box-shadow:0 3px 8px #0009}
-.fancy .line{background:none;padding:calc(var(--u)*.420) 0 calc(var(--u)*.150);margin-top:calc(var(--u)*-.180);scrollbar-color:#6b4526 transparent}
-.fancy .run{position:relative;height:auto;min-height:calc(var(--u)*2.750);margin-bottom:calc(var(--u)*-.150);padding-bottom:calc(var(--u)*.150);background:url(fx-track.webp) 0 100%/calc(var(--u)*8) calc(var(--u)*1.220) repeat-x}
+.fancy .line{background:none;padding:calc(var(--u)*.420 + var(--plate)) 0 calc(var(--u)*.150);margin-top:calc(var(--u)*-.180 - var(--plate));scrollbar-color:#6b4526 transparent}
+.fancy .run{position:relative;align-self:stretch;height:auto;min-height:calc(var(--u)*2.750);margin-bottom:calc(var(--u)*-.150);padding-bottom:calc(var(--u)*.150);background:url(fx-track.webp) 0 100%/calc(var(--u)*8) calc(var(--u)*1.220) repeat-x}
 .fancy .on-rail:not(.car):not(.need){background:none;padding-bottom:0}
 .fancy .run::before{content:"";position:absolute;right:100%;bottom:0;width:calc(var(--u)*4);height:calc(var(--u)*1.22);background:url(fx-track.webp) 100% 100%/calc(var(--u)*8) 100%}
 .fancy .rail-end{height:0;min-width:calc(var(--u)*.8)}
@@ -144,13 +145,21 @@
 .fancy .siding{position:absolute;left:calc(var(--u)*-.2);bottom:calc(var(--u)*-.150);width:calc(var(--u)*(4.613 + 1.1691*var(--k)));height:calc(var(--u)*(2.750*var(--k) + 1.220));background-size:100% 100%;z-index:0}
 .fancy .siding::after{content:none}
 .fork .on-rail{z-index:1}
-/* Lineside scenery, tucked in behind the trains */
-.fancy .track::after{content:"";position:absolute;z-index:-1;pointer-events:none;background:center bottom/contain no-repeat;right:4%;bottom:calc(var(--u)*1.150);width:calc(var(--u)*1.8);height:calc(var(--u)*2.3);background-image:url(fx-cactus.webp)}
-.fancy .track:nth-child(4n+2)::after{background-image:url(fx-depot.webp);width:calc(var(--u)*3.7);height:calc(var(--u)*2.5);right:7%}
-.fancy .track:nth-child(4n+3)::after{background-image:url(fx-agave.webp);width:calc(var(--u)*2.2);height:calc(var(--u)*1.4);right:12%}
-.fancy .track:nth-child(4n+4)::after{background-image:url(fx-tower.webp);width:calc(var(--u)*2);height:calc(var(--u)*3.1);right:5%}
+/* The land behind each train, inside the strip that scrolls: landscape() in app.js measures it */
+/* Back to front: ground, shade, the glow on whoever's turn it is, scenery, bunting, trains. */
+.land{position:absolute;left:calc(var(--u)*-4);right:0;top:calc(var(--u)*-.420 - var(--plate));bottom:0;overflow:hidden;pointer-events:none}
+.long .land::after{content:"";position:absolute;inset:0;z-index:-4;background:url(fx-ground.webp) var(--gx) calc(var(--gy) + var(--u)*.180)/var(--ground);-webkit-mask:linear-gradient(#0000,#000 14px calc(100% - 14px),#0000);mask:linear-gradient(#0000,#000 14px calc(100% - 14px),#0000)}
+/* The yard's shaded edges, again over that ground */
+.long::after{--dim:#3a1a084d,#3a1a082e 22px,#3a1a0818 45px,#3a1a080a 68px,#3a1a0800 100px;content:"";position:absolute;inset:0 0 var(--foot);z-index:-3;pointer-events:none;
+  background:linear-gradient(90deg,var(--dim)) var(--left) 0/100px 100% no-repeat,linear-gradient(270deg,var(--dim)) right var(--right) top 0/100px 100% no-repeat,linear-gradient(var(--dim)) 0 var(--top)/100% 100px no-repeat}
+/* Lineside scenery, once per screen width, tucked in behind the trains */
+.land i{position:absolute;z-index:-2;left:calc(var(--x) + var(--w)*(var(--k) + 1 - var(--in)) - var(--wide));bottom:calc(var(--u)*1.150);width:var(--wide);background:center bottom/contain no-repeat}
+.cactus{--in:.04;--wide:calc(var(--u)*1.8);height:calc(var(--u)*2.3);background-image:url(fx-cactus.webp)!important}
+.depot{--in:.07;--wide:calc(var(--u)*3.7);height:calc(var(--u)*2.5);background-image:url(fx-depot.webp)!important}
+.agave{--in:.12;--wide:calc(var(--u)*2.2);height:calc(var(--u)*1.4);background-image:url(fx-agave.webp)!important}
+.tower{--in:.05;--wide:calc(var(--u)*2);height:calc(var(--u)*3.1);background-image:url(fx-tower.webp)!important}
 /* Papel picado over the Mexican Train */
-.fancy .mexican::before{content:""!important;position:absolute;inset:auto;left:274px;right:0;top:0;height:34px;z-index:1;border-radius:0!important;pointer-events:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='34'%3E%3Cpath d='M0 3q120 7 240 0' stroke='%234a2a14' fill='none' stroke-width='1.500'/%3E%3Cg fill-rule='evenodd'%3E%3Cpath id='f' fill='%23e0368c' d='M6 4h40v20l-5 5-5-5-5 5-5-5-5 5-5-5-5 5-5-5zM26 9l-4 5 4 5 4-5zM13 10l-2 3 2 3 2-3zM39 10l-2 3 2 3 2-3z'/%3E%3Cpath fill='%23179c8f' d='M54 5h40v20l-5 5-5-5-5 5-5-5-5 5-5-5-5 5-5-5zM74 10l-4 5 4 5 4-5zM61 11l-2 3 2 3 2-3zM87 11l-2 3 2 3 2-3z'/%3E%3Cpath fill='%23f0a51e' d='M102 6h40v20l-5 5-5-5-5 5-5-5-5 5-5-5-5 5-5-5zM122 11l-4 5 4 5 4-5zM109 12l-2 3 2 3 2-3zM135 12l-2 3 2 3 2-3z'/%3E%3Cpath fill='%23cf2d22' d='M150 5h40v20l-5 5-5-5-5 5-5-5-5 5-5-5-5 5-5-5zM170 10l-4 5 4 5 4-5zM157 11l-2 3 2 3 2-3zM183 11l-2 3 2 3 2-3z'/%3E%3Cpath fill='%235a3fae' d='M198 4h38v20l-5 5-5-5-5 5-5-5-5 5-5-5-5 5-3-5zM217 9l-4 5 4 5 4-5zM205 10l-2 3 2 3 2-3zM229 10l-2 3 2 3 2-3z'/%3E%3C/g%3E%3C/svg%3E") 0 0 repeat-x;filter:drop-shadow(0 4px 3px #0005)}
+.mexican .land::before{content:"";position:absolute;left:calc(var(--x) + 274px);right:0;top:calc(var(--u)*.180);height:34px;z-index:-1;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='34'%3E%3Cpath d='M0 3q120 7 240 0' stroke='%234a2a14' fill='none' stroke-width='1.500'/%3E%3Cg fill-rule='evenodd'%3E%3Cpath id='f' fill='%23e0368c' d='M6 4h40v20l-5 5-5-5-5 5-5-5-5 5-5-5-5 5-5-5zM26 9l-4 5 4 5 4-5zM13 10l-2 3 2 3 2-3zM39 10l-2 3 2 3 2-3z'/%3E%3Cpath fill='%23179c8f' d='M54 5h40v20l-5 5-5-5-5 5-5-5-5 5-5-5-5 5-5-5zM74 10l-4 5 4 5 4-5zM61 11l-2 3 2 3 2-3zM87 11l-2 3 2 3 2-3z'/%3E%3Cpath fill='%23f0a51e' d='M102 6h40v20l-5 5-5-5-5 5-5-5-5 5-5-5-5 5-5-5zM122 11l-4 5 4 5 4-5zM109 12l-2 3 2 3 2-3zM135 12l-2 3 2 3 2-3z'/%3E%3Cpath fill='%23cf2d22' d='M150 5h40v20l-5 5-5-5-5 5-5-5-5 5-5-5-5 5-5-5zM170 10l-4 5 4 5 4-5zM157 11l-2 3 2 3 2-3zM183 11l-2 3 2 3 2-3z'/%3E%3Cpath fill='%235a3fae' d='M198 4h38v20l-5 5-5-5-5 5-5-5-5 5-5-5-5 5-3-5zM217 9l-4 5 4 5 4-5zM205 10l-2 3 2 3 2-3zM229 10l-2 3 2 3 2-3z'/%3E%3C/g%3E%3C/svg%3E") 0 0 repeat-x;filter:drop-shadow(0 4px 3px #0005)}
 
 /* ---- your platform ---- */
 .fancy .platform{position:relative;z-index:3;border-top:0;background:linear-gradient(#0009,#0000 26px),linear-gradient(#0000 60%,#0006),url(fx-planks.webp) 0 0/900px;box-shadow:0 -5px 0 #d9a94f,0 -6px 0 #7a4f16,0 -8px 0 #f3d58c,0 -16px 22px #0009;padding-top:3px;padding-bottom:max(0px,env(safe-area-inset-bottom))}
@@ -171,7 +180,7 @@
 .fancy .veil{background:#140a05b8}
 
 @media (max-width:560px){
-  .fancy{--s:26px}
+  .fancy{--s:26px;--ground:700px}
   .fancy .poster{--ph:min(300px,max(180px,34vh));margin-bottom:18px;background-image:url(fx-herosmall.webp);background-position:22% 100%}
   .steam{--rise:.62;--w:max(100vw,var(--ph)*1.413);aspect-ratio:1300/920;left:22%;top:auto;bottom:0;transform:translateX(-22%)}
   .steam i{left:33%;width:8.8%;margin:-4.4% 0 0 -4.4%}
@@ -180,10 +189,10 @@
   .fancy .head{gap:7px;font-size:13px}
   .fancy .head .fact b{font-size:16px;padding:2px 5px}
   .fancy .status{font-size:17px}
-  .fancy .yard{padding:8px 0 14px;gap:6px 0;background-size:700px}
+  .fancy .yard{padding:8px 0 14px;gap:6px 0}
   .fancy .plate b{font-size:16px;padding:4px 15px}
   .fancy .plate .tag{font-size:13px;padding:2px 7px}
-  .fancy .mexican::before{left:226px}
+  .mexican .land::before{left:calc(var(--x) + 226px)}
   .fancy .plate{padding-inline:8px}
   .fancy .btn{font-size:17px}
   .fancy .hand{gap:2px 0}
@@ -201,7 +210,7 @@
 .fancy .screen .yard{gap:calc(var(--s)*.150) 0;padding:calc(var(--s)*.2) 0}
 .fancy .screen .plate b{font-size:max(12px,calc(var(--s)*.5));padding:.26em .95em}
 .fancy .screen .plate .tag,.fancy .screen .crossing{font-size:max(11px,calc(var(--s)*.4))}
-.fancy .screen .mexican::before{left:calc(var(--s)*6 + 72px);height:calc(var(--s)*.9);background-size:calc(var(--s)*6.300) calc(var(--s)*.9)}
+.screen .mexican .land::before{left:calc(var(--x) + var(--s)*6 + 72px);height:calc(var(--s)*.9);background-size:calc(var(--s)*6.300) calc(var(--s)*.9)}
 .fancy .choice{font-family:var(--sign);font-size:21px;letter-spacing:.04em;text-transform:uppercase}
 .fancy .choice small{font-family:var(--sign);letter-spacing:.02em;text-transform:none;font-size:15px}
 .fancy .choices p{color:#ffe6b8;font-size:17px;text-shadow:0 1px 3px #000}

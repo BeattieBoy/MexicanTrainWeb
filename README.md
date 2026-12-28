@@ -112,11 +112,7 @@ closed the page, anyone still in it can, and in the lobby anyone can start witho
 
 ## Graphics
 
-**Fancy graphics** is on by default. Each player can switch it off for their own device, on
-the home page or in the game menu, to get a simpler look that suits slow devices. All the
-artwork is in `web/` (about 2 MB), so it travels with the project.
-
-The locomotives, wagons, track and scenery are 3D models rendered to images. `artwork/`
+The artwork is all in `web/` (about 2 MB), so it travels with the project. The locomotives, wagons, track and scenery are 3D models rendered to images. `artwork/`
 has the source; you only need it to change the artwork.
 
 ## Code

@@ -24,7 +24,6 @@ const saved = {
 
 let token = saved.get("token"), me = null, info = {};
 let numbers = saved.get("numbers") === "1", muted = saved.get("muted") === "1";
-fancy = saved.get("fancy") !== "0";
 let G = null, order = [], selected = null, polling = null, overlay = null, clockEnd = 0, seenRound = "", yardScroll = {};
 let toastTimer, toastAt = 0;
 
@@ -162,16 +161,6 @@ function route(keepPlace) {
 }
 function signedOut() { token = me = null; saved.set("token", null); route(); }
 
-/* ---------- fancy graphics ---------- */
-function setFancy(on) {
-  fancy = on;
-  saved.set("fancy", on ? "1" : "0");
-  document.documentElement.classList.toggle("fancy", on);
-  $("meta[name=theme-color]").content = on ? "#37190c" : "#14312d";
-  if (on && !setFancy.loaded) {                          // fetch the artwork early so nothing pops in
-    setFancy.loaded = ["car", "car2", "tile", "pips", "track", "ground", "planks", "stop", "clear", "puff", "loco10"].map(n => { const i = new Image(); i.src = `fx-${n}.webp`; return i; });
-  }
-}
 /* ---------- train colors ---------- */
 const colorOf = i => TRAIN_COLORS[G.players[i].color];
 const usualColor = () => { const c = saved.get("color"); return c == null ? undefined : +c; };
@@ -193,15 +182,9 @@ function colorPicker(after) {
   }));
 }
 
-const fancySwitch = (id, after) => h("input", { id, type: "checkbox", class: "switch", checked: fancy, onchange: e => { setFancy(e.target.checked); after(); } });
-
 /* ---------- menus ---------- */
 function poster() {
-  if (fancy) return h("header", { class: "poster" }, h("div", { class: "steam", "aria-hidden": "true" }, Array.from({ length: 16 }, () => h("i"))), h("h1", { "aria-label": "Mexican Train" }, h("img", { src: "fx-logo.webp", alt: "", width: 1216, height: 493 })));
-  const car = (a, b) => h("div", { class: "car on-rail" + (a === b ? " double" : "") }, art(tileSvg(a, b, a !== b, numbers)), h("div", { class: "wheels" }));
-  return h("header", { class: "poster" }, art(sceneSvg()), h("h1", {}, "Mexican Train"),
-    h("div", { class: "consist" }, h("div", { class: "on-rail line-loco", style: "width:calc(var(--s)*2.9)" }, art(locoSvg("#c8372d", 12))),
-      car(12, 9), car(9, 9), car(9, 4), car(4, 6)));
+  return h("header", { class: "poster" }, h("div", { class: "steam", "aria-hidden": "true" }, Array.from({ length: 16 }, () => h("i"))), h("h1", { "aria-label": "Mexican Train" }, h("img", { src: "fx-logo.webp", alt: "", width: 1216, height: 493 })));
 }
 
 function authPage(mode = "guest", typed) {
@@ -284,7 +267,7 @@ addEventListener("appinstalled", () => { installPrompt = null; showInstall(); to
 /* ---------- how to play ---------- */
 const helpButton = (cls = "btn small plain") => h("button", { id: "help", type: "button", class: cls, onclick: () => showOverlay(helpSheet()) }, "How to play");
 function helpSheet() {
-  const line = (...tiles) => h("div", { class: "left demo", role: "img", "aria-label": "Example train: " + tiles.map(t => t.join(" ")).join(", then ") }, tiles.map(([a, b]) => art(tileSvg(a, b, true, numbers))));
+  const line = (...tiles) => h("div", { class: "left demo", role: "img", "aria-label": "Example train: " + tiles.map(t => t.join(" ")).join(", then ") }, tiles.map(([a, b]) => art(tileArt(a, b, true, numbers))));
   const part = (title, ...text) => [h("h3", {}, title), ...text.map(t => typeof t === "string" ? h("p", {}, t) : t)];
   return sheet(h("h2", {}, "How to play"),
     h("p", {}, "Empty your hand by adding dominoes to trains. When someone runs out, everyone else scores the dots they still hold. After the last round, the lowest total wins."),
@@ -309,7 +292,6 @@ function topbar(title) {
         ? h("button", { class: "btn small plain", onclick: () => go("#/") }, "Back to station")
         : h("button", { class: "btn small plain", onclick: () => go("#/stats") }, "Scores and history"),
       helpButton(),
-      h("label", { class: "fancy-toggle" }, "Fancy graphics", fancySwitch("home-fancy", () => route(true))),
       saved.get("tip") === "0" && installLink(),
       solo ? h("button", { class: "link", onclick: () => authPage() }, "Change name") : h("button", { class: "link", onclick: guard(async () => {
         const out = async () => { await api("logout", {}); signedOut(); };
@@ -593,7 +575,7 @@ function renderLobby() {
       !offline && h("div", { class: "qr", html: qrSvg(url) })),
     h("div", { class: "cols" },
       h("section", { class: "card" }, h("h2", {}, `Players (${G.players.length} of ${G.maxPlayers})`),
-        h("ul", { class: "seats" }, G.players.map((p, i) => h("li", {}, art(locoSvg(colorOf(i), i + 1)),
+        h("ul", { class: "seats" }, G.players.map((p, i) => h("li", {}, art(locoArt(colorOf(i), i + 1)),
           h("span", { class: "grow" }, h("b", {}, p.name), h("br"), h("span", { class: "muted" }, [i === G.host && "Host", p.bot && "Computer", i === G.you && "You", !p.online && "Away"].filter(Boolean).join(", ") || "Ready")),
           host && !pocket && i !== G.you && h("button", { class: "link", onclick: guard(() => act("kick", { seat: i })) }, "Remove")))),
         !G.players.length && h("p", {}, "Nobody yet. Point a phone camera at the code, or open the address and pick a name."),
@@ -673,12 +655,12 @@ function trackRow(i) {
       out.push(h("div", {
         class: "car on-rail" + (d ? " double" : "") + (isNew ? " new" : "") + (G.doubles.some(x => x[0] === i && x[1] === k) ? " open-double" : ""),
         "data-k": k, role: "img", "aria-label": `${n.in} ${n.out}`,
-      }, fancy ? art(carArt(n.in, n.out, numbers)) : [art(tileSvg(n.in, n.out, !d, numbers)), h("div", { class: "wheels" })]));
+      }, art(carArt(n.in, n.out, numbers))));
       if (!next.length) { out.push(need(k, n.out), railEnd()); break; }
       if (split && d) {
         const below = next.length === 2 ? rowsOf(next[1]) : 1;            // how far up the siding climbs
-        out.push(h("div", { class: "fork", style: `--k:${below}` }, fancy && h("i", { class: "siding", style: `background-image:url(fx-siding${Math.min(below, 3)}.webp)` }), h("div", { class: "branch" }, chain(next[0])),
-          h("div", { class: "branch" }, !fancy && h("i", { class: "siding", html: SIDING_SVG }), h("div", { class: "lead on-rail" }), next.length === 2 ? chain(next[1]) : [need(k, n.out), railEnd()])));
+        out.push(h("div", { class: "fork", style: `--k:${below}` }, h("i", { class: "siding", style: `background-image:url(fx-siding${Math.min(below, 3)}.webp)` }), h("div", { class: "branch" }, chain(next[0])),
+          h("div", { class: "branch" }, h("div", { class: "lead on-rail" }), next.length === 2 ? chain(next[1]) : [need(k, n.out), railEnd()])));
         break;
       }
       k = next[0];
@@ -702,8 +684,8 @@ function trackRow(i) {
       p && p.bank != null && h("span", { class: "tag bank" + (p.bank < 30 ? " warn" : ""), "data-bank": i }, "⏱ " + mmss(p.bank)),
       p && p.auto && h("span", { class: "tag" }, "on autopilot"),
       away && (!bigScreen || G.isHost) && h("button", { class: "btn small brass away", onclick: e => { e.stopPropagation(); guard(() => act("autopilot", { seat: i }))(); } }, "Away: let computer play")),
-    h("div", { class: "line" }, art(signalSvg(open || leaving), "post"), h("div", { class: "run" }, h("div", { class: "on-rail" }, art(locoSvg(mex ? MEXICAN_COLOR : colorOf(i), G.engine, mex))),
-      kids[-1] ? chain(kids[-1][0]) : [need(-1, G.engine), railEnd()])));
+    h("div", { class: "line" }, art(signalArt(open || leaving), "post"), h("div", { class: "run" }, h("div", { class: "on-rail" }, art(locoArt(mex ? MEXICAN_COLOR : colorOf(i), G.engine, mex))),
+      kids[-1] ? chain(kids[-1][0]) : [need(-1, G.engine), railEnd()], h("div", { class: "land" }))));
   return row;
 }
 
@@ -725,7 +707,7 @@ function handView(size) {
       onclick: e => { if (e.detail === 0) pickTile(o.t); },                // keyboard; pointers go through startDrag
       onpointerdown: e => startDrag(e, o),
       style: Date.now() - o.drawn < 2400 ? `--since:${Date.now() - o.drawn}ms` : null,
-    }, art(o.flip ? tileSvg(hi(o.t), lo(o.t), false, numbers) : tileSvg(lo(o.t), hi(o.t), false, numbers)))));
+    }, art(o.flip ? tileArt(hi(o.t), lo(o.t), false, numbers) : tileArt(lo(o.t), hi(o.t), false, numbers)))));
 }
 function turnButtons() {
   const mine = G.turn === G.you && G.status === "playing", hints = G.rules.showMoves;
@@ -790,6 +772,26 @@ function renderPocket() {
   tickClock();
 }
 
+/* The ground, scenery and bunting belong to the strip that scrolls, so a long train takes its
+   surroundings along. The ground lines up with the yard's, and its edges fade into it. */
+const SCENERY = ["cactus", "depot", "agave", "tower"];
+function landscape() {
+  const yard = $(".yard"), box = yard.getBoundingClientRect(), ground = parseFloat(getComputedStyle(yard).backgroundSize);
+  const rows = [...yard.children].map(row => {
+    const line = row.querySelector(".line"), land = line.querySelector(".land"), at = row.getBoundingClientRect();
+    const fork = row.querySelector(".fork");              // a siding needs the room, so no scenery from there on
+    return { row, land, at, end: fork ? fork.getBoundingClientRect().left - at.left + line.scrollLeft : Infinity, foot: at.bottom - land.getBoundingClientRect().bottom, plate: row.querySelector(".plate").offsetHeight, long: line.scrollWidth > line.clientWidth + 1,
+      left: land.getBoundingClientRect().left + line.scrollLeft, wide: land.offsetWidth };
+  });
+  rows.forEach(({ row, land, at, end, foot, plate, long, left, wide }, n) => {
+    const set = (el, vars) => Object.entries(vars).forEach(([k, v]) => el.style.setProperty("--" + k, v + "px"));
+    set(row, { plate, foot, left: box.left - at.left, right: at.right - box.left - yard.clientWidth, top: box.top - yard.scrollTop - at.top });
+    set(land, { w: at.width, x: at.left - left, gx: (yard.clientWidth - ground) / 2 + box.left - left, gy: box.top - yard.scrollTop - at.top });
+    row.classList.toggle("long", long);
+    land.replaceChildren(...Array.from({ length: Math.ceil(wide / at.width) }, (_, k) => (k + 1) * at.width < end && h("i", { class: SCENERY[(n + k) % 4], style: `--k:${k}` })).filter(Boolean));
+  });
+}
+
 function renderTable() {
   if (!G || G.status === "lobby") return;
   if (G.big && !bigScreen) return renderPocket();
@@ -800,7 +802,7 @@ function renderTable() {
   // Your train, the Mexican Train, then everyone else in playing order.
   const rows = bigScreen ? [n, ...G.players.keys()] : [G.you, n, ...Array.from({ length: n - 1 }, (_, k) => (G.you + 1 + k) % n)];
   const width = innerWidth, count = order.length;
-  const size = fancy && width >= 560 ? (count > 24 ? 40 : count > 16 ? 48 : 56) : width < 560 ? (count > 24 ? 29 : count > 16 ? 33 : 38) : count > 24 ? 36 : 44;
+  const size = width >= 560 ? (count > 24 ? 40 : count > 16 ? 48 : 56) : count > 24 ? 29 : count > 16 ? 33 : 38;
   show(h("main", { class: "table" + (bigScreen ? " screen" : "") },
     h("header", { class: "head" },
       h("span", { class: "fact" }, h("span", {}, "Stop "), h("b", {}, `${G.round + 1}/${G.rounds}`)),
@@ -821,6 +823,7 @@ function renderTable() {
 
   $(".yard").scrollTop = top;
   if (bigScreen) fitScreen();
+  landscape();
   document.querySelectorAll(".track").forEach(t => {
     const l = t.querySelector(".line"), old = yardScroll[t.dataset.train], len = G.trains[t.dataset.train].nodes.length;
     l.dataset.n = len;
@@ -895,10 +898,6 @@ function longestCut(nodes) {
 // Points along a siding, from the start of the fork up to the level `climb` pixels higher.
 function climbPoints(siding, climb) {
   const width = siding.getBoundingClientRect().width;
-  if (!fancy) return Array.from({ length: 21 }, (_, n) => {          // the curve in SIDING_SVG
-    const t = n / 20, a = 3 * (1 - t) ** 2 * t, b = 3 * (1 - t) * t * t, c = t ** 3;
-    return [width * (.6 * a + .4 * b + c), climb * (b + c)];
-  });
   // The same two arcs as switch() in artwork/kit.py: leave the main line, climb, level off.
   const u = parseFloat(getComputedStyle(siding).getPropertyValue("--s")), end = width / u - .6, top = 78 * Math.PI / 180;
   const bend = Array.from({ length: 11 }, (_, n) => [2.2 * Math.sin(top * n / 10) * u, 1.1 * (1 - Math.cos(top * n / 10)) * u]);
@@ -928,7 +927,7 @@ function driveOff() {
   for (const car of cars) {
     const fork = car.parentElement.parentElement;
     if (!fork.classList.contains("fork") || car.previousElementSibling && car.previousElementSibling.classList.contains("car") || car.parentElement !== fork.querySelector(":scope > .branch")) continue;
-    const [up, down] = fork.querySelectorAll(":scope > .branch"), siding = fork.querySelector(fancy ? ":scope > .siding" : ":scope > .branch:last-child > .siding");
+    const [up, down] = fork.querySelectorAll(":scope > .branch"), siding = fork.querySelector(":scope > .siding");
     const climb = down.getBoundingClientRect().bottom - up.getBoundingClientRect().bottom, x = fork.getBoundingClientRect().left - left;
     route.push(...climbPoints(siding, climb).map(([px, py]) => [x + px, height + py]));
     height += climb;
@@ -1063,7 +1062,6 @@ const logSheet = () => sheet(h("h2", {}, "Recent moves"), h("ol", { class: "log"
 function menuSheet() {
   const toggle = (id, label, on, set) => h("div", { class: "rule" }, h("label", { for: id }, label), h("input", { id, type: "checkbox", class: "switch", checked: on, onchange: e => set(e.target.checked) }));
   return sheet(h("h2", {}, solo ? "Your game" : "Game " + G.code),
-    h("div", { class: "rule" }, h("label", { for: "opt-fancy" }, "Fancy graphics", h("small", {}, "Turn off for the simple look, or if this device feels slow")), fancySwitch("opt-fancy", renderTable)),
     toggle("opt-num", "Show numbers instead of dots", numbers, v => { numbers = v; saved.set("numbers", v ? "1" : "0"); renderTable(); }),
     toggle("opt-snd", "Sounds", !muted, v => { muted = !v; saved.set("muted", v ? "0" : "1"); if (v) whistle(); }),
     !bigScreen && h("h3", {}, "Your train color"),
@@ -1088,7 +1086,7 @@ function roundSheet() {
     h("div", { class: "scroll" }, h("table", { class: "results" }, h("tr", {}, ["Player", "This round", "Total", "Left in hand"].map(t => h("th", { scope: "col" }, t))),
       G.players.map((p, i) => [p, i]).sort((a, b) => a[0].total - b[0].total).map(([p, i]) => h("tr", { class: i === G.you ? "you" : null },
         h("td", {}, p.name), h("td", {}, p.scores[p.scores.length - 1]), h("td", {}, h("b", {}, p.total)),
-        h("td", { class: p.hand.length ? null : "none" }, h("div", { class: "left" }, p.hand.map(t => art(tileSvg(lo(t), hi(t), true, numbers))))))))),
+        h("td", { class: p.hand.length ? null : "none" }, h("div", { class: "left" }, p.hand.map(t => art(tileArt(lo(t), hi(t), true, numbers))))))))),
     G.rounds > 1 && G.round > 0 && h("details", {}, h("summary", {}, "All rounds"), scoreTable(G.players, i => i === G.you)),
     h("div", { class: "foot" }, closeBtn(G.big && !bigScreen ? "Close" : "See the table"),
       done && h("button", { id: "station", class: "btn plain", onclick: () => go("#/") }, "Back to station"),
@@ -1101,7 +1099,8 @@ function roundSheet() {
 }
 
 /* ---------- start ---------- */
-setFancy(fancy);
+// Fetch the artwork early so nothing pops in.
+const early = ["car", "car2", "tile", "pips", "track", "ground", "planks", "stop", "clear", "puff", "loco10"].map(n => { const i = new Image(); i.src = `fx-${n}.webp`; return i; });
 addEventListener("hashchange", () => route());
 addEventListener("resize", () => { if (G && G.status !== "lobby") renderTable(); });
 // Keep a copy of the page on this device. Browsers only allow it over https or on the PC itself.
