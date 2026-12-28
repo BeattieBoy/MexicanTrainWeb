@@ -26,7 +26,8 @@ your network. If they can't connect, allow the port through the firewall
 | `--host 127.0.0.1` | Only accept connections from this PC, e.g. behind a proxy |
 | `--reset-password NAME` | Set a new password for someone (stop the server first) |
 
-To start it at boot on Linux, see `mexican-train.service`.
+To start it at boot on Linux, see `mexican-train.service`. Turn off automatic sleep on that PC:
+while it sleeps, nobody can play.
 
 ## Invite people
 
@@ -48,7 +49,8 @@ and nobody's dominoes appear on it until the round is over.
 ## Accounts
 
 Guests can play with just a name. An account keeps history and appears in the overall
-standings, and a guest can become an account later without losing results. Everything is
+standings. A guest can create an account later, or sign in to one they already have, and their
+games and results go with them. Everything is
 in `data/mexican-train.db`; copy the `data` folder while the server is stopped to back
 it up or move it. Games in progress survive a restart.
 
@@ -72,8 +74,8 @@ The host sets these before the game starts.
 | Own train first: start yours before playing elsewhere | Off |
 | Doubles must be covered before anyone plays elsewhere | On |
 | Several doubles in one turn | Off |
-| Can go out on a double | On |
-| Must play if you can | On |
+| Can go out on a double. Off: you must cover it first, unless the boneyard is empty | On |
+| Must play if you can. Off: you may draw instead, then pass | On |
 | Draw until you can play | Off |
 | Show available moves: highlight the dominoes in your hand that can be played | Off |
 | Auto-Arrange: a button that sorts your dominoes into the longest train you can make | Off |
@@ -90,14 +92,14 @@ reopening the game.
 
 ## Ending a game
 
-The host can close a game for good from the game menu or the home page. If the host has left,
-anyone still in it can. A game ended early isn't added to the scores or history.
+The host can close a game for good from the game menu or the home page. If the host has left or
+closed the page, anyone still in it can, and in the lobby anyone can start without them. A game ended early isn't added to the scores or history.
 
 ## Graphics
 
 **Fancy graphics** is on by default. Each player can switch it off for their own device, on
 the home page or in the game menu, to get a simpler look that suits slow devices. All the
-artwork is in `web/` (about 1 MB), so it travels with the project.
+artwork is in `web/` (about 1.5 MB), so it travels with the project.
 
 The locomotives, wagons, track and scenery are 3D models rendered to images. `artwork/`
 has the source; you only need it to change the artwork.

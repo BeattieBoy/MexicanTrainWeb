@@ -81,3 +81,19 @@ yy, xx = np.mgrid[-1:1:n * 1j, -1:1:n * 1j]
 puff = np.clip((1 - np.hypot(xx, yy) * 1.25 + noise * .17) * 1.5, 0, 1) ** 1.2
 shade = np.clip(.93 - yy * .1 + noise * .03, 0, 1)
 save("puff", np.stack([shade, shade * .985, shade * .96, puff * .9], -1), 80)
+
+# Billowing smoke for the title scene: many soft balls, lit by the low sun on the left.
+n = 288
+yy, xx = np.mgrid[-1:1:n * 1j, -1:1:n * 1j]
+rgb_, a_ = np.zeros((n, n, 3)), np.zeros((n, n))
+sunlit, shaded = np.array([1, .9, .78]), np.array([.56, .47, .5])
+for k in range(46):
+    turn, far, size = rng.uniform(0, 2 * np.pi), rng.uniform(0, 1) ** .6 * .56, rng.uniform(.2, .38)
+    dx, dy = (xx - far * np.cos(turn)) / size, (yy - far * np.sin(turn) * .9) / size
+    d = np.hypot(dx, dy)
+    light = np.clip(.52 - .36 * dx - .3 * dy, 0, 1)[..., None]
+    cover = np.clip(1 - d, 0, 1) ** 1.1 * .62
+    rgb_ = rgb_ * (1 - cover[..., None]) + (shaded + (sunlit - shaded) * light) * cover[..., None]
+    a_ = a_ * (1 - cover) + cover
+rgb_ = rgb_ / np.maximum(a_, 1e-3)[..., None]
+save("smoke", np.concatenate([np.clip(rgb_, 0, 1), (np.clip(a_ * 1.1, 0, 1) * np.clip((1 - np.hypot(xx, yy)) * 5, 0, 1))[..., None]], -1), 82)

@@ -105,6 +105,12 @@ class ServerTest(unittest.TestCase):
         self.call("/api/games", {"rules": {"maxPip": 99}}, t, status=400)
         self.call("/api/games/ZZZZZ?v=0", token=t, status=404)
 
+    def test_malformed_input_is_refused_politely(self):
+        self.call("/api/login", {"name": "Ann", "password": "\ud800"}, status=400)
+        self.call("/api/guest", {"name": "Ann\ud800"}, status=400)
+        code, (a, b) = self.table()
+        self.call("/api/games/%s?v=%%C2%%B2" % code, token=a)
+
     def test_all_artwork_the_page_asks_for_exists(self):
         web = os.path.join(os.path.dirname(os.path.abspath(server.__file__)), "web")
         text = ""
@@ -116,8 +122,14 @@ class ServerTest(unittest.TestCase):
         self.assertGreater(len(names), 30)
         self.assertEqual([n for n in sorted(names) if not os.path.isfile(os.path.join(web, n))], [])
 
+    def here(self, code, *tokens):
+        for t in tokens:
+            self.see(code, t)
+        self.app.tick()
+
     def test_lobby_permissions_and_privacy(self):
         code, (a, b) = self.table(start=False)
+        self.here(code, a)
         self.call("/api/games/" + code, {"type": "start"}, b, status=403)
         self.call("/api/games/" + code, {"type": "rules", "rules": {"noSplits": False}}, a)
         self.assertFalse(self.see(code, b)["rules"]["noSplits"])
@@ -157,6 +169,7 @@ class ServerTest(unittest.TestCase):
 
     def test_ending_a_game(self):
         code, (a, b) = self.table()
+        self.here(code, a)
         view = self.see(code, b)
         self.assertFalse(view["canEnd"])
         self.assertTrue(self.see(code, a)["canEnd"])
@@ -171,6 +184,107 @@ class ServerTest(unittest.TestCase):
         code, (a, b) = self.table()                     # once the host has left, others may
         self.call("/api/games/" + code, {"type": "leave"}, a)
         self.call("/api/games/" + code, {"type": "end"}, b)
+        code, (a, b) = self.table()                     # the same if they just closed the page
+        self.call("/api/games/" + code, {"type": "end"}, b)
+
+    def test_missing_host_does_not_strand_the_lobby(self):
+        code, (a, b) = self.table(start=False)
+        self.here(code, a)
+        self.assertFalse(self.see(code, b)["canStart"])
+        self.call("/api/games/" + code, {"type": "start"}, b, status=403)
+        time.sleep(0.4)
+        self.app.tick()
+        self.assertTrue(self.see(code, b)["canStart"])
+        self.call("/api/games/" + code, {"type": "rules", "rules": {}}, b, status=403)
+        self.call("/api/games/" + code, {"type": "start"}, b)
+        self.assertEqual(self.app.games[code].status, "playing")
+
+    def test_guest_signing_in_keeps_seats_and_results(self):
+        self.call("/api/register", {"name": "Annie", "password": "abcd"})
+        code, (a, b) = self.table({"maxPip": 6, "rounds": 1})
+        done, _ = code, self.play_out(code, [a, b])
+        live = self.call("/api/games", {}, a)["code"]
+        self.call("/api/login", {"name": "Annie", "password": "nope"}, a, status=401)
+        self.assertEqual(self.see(live, a)["you"], 0)           # a failed try changes nothing
+        me = self.call("/api/login", {"name": "Annie", "password": "abcd"}, a)["token"]
+        view = self.see(live, me)
+        self.assertEqual((view["you"], view["isHost"], view["players"][0]["name"]), (0, True, "Annie"))
+        self.assertEqual(self.see(done, me)["you"], 0)
+        s = self.call("/api/stats", token=me)
+        self.assertEqual(([p["name"] for p in s["leaderboard"]], len(s["history"])), (["Annie"], 1))
+        self.call("/api/me", token=a, status=401)
+
+    def test_guest_signing_in_when_the_account_is_already_seated(self):
+        me = self.call("/api/register", {"name": "Annie", "password": "abcd"})["token"]
+        code, (a, b) = self.table(start=False)
+        self.call("/api/games/" + code, {"type": "join"}, me)
+        self.call("/api/login", {"name": "Annie", "password": "abcd"}, a)
+        self.assertEqual([p["name"] for p in self.see(code, me)["players"]], ["Bob", "Annie"])
+        self.assertTrue(self.see(code, me)["isHost"])
+
+    def test_registering_renames_the_seat(self):
+        code, (a, b) = self.table()
+        self.call("/api/register", {"name": "Annie", "password": "abcd"}, a)
+        self.assertEqual(self.see(code, b)["players"][0]["name"], "Annie")
+
+    def test_game_is_recorded_once_even_after_a_crash(self):
+        code, (a, b) = self.table({"maxPip": 6, "rounds": 1})
+        self.app.save()
+        self.play_out(code, [a, b])
+        self.app.dirty.clear()                          # as if the power went before the next save
+        self.halt()
+        self.boot()
+        self.assertEqual(self.app.games[code].status, "finished")
+        self.assertEqual(self.app.store.one("SELECT COUNT(*) FROM history")[0], 1)
+
+    def test_downtime_and_sleep_are_free(self):
+        for kind in ("turn", "game"):
+            code, (a, b) = self.table({"clock": kind}, names=("Ann " + kind, "Bob " + kind))
+            self.here(code, a)
+            g = self.app.games[code]
+            before = self.see(code, a)["secondsLeft"]
+            with self.app.lock:                         # the PC sleeps for an hour
+                g.clock_at -= 3600
+                self.app.last_tick -= 3600
+            self.assertAlmostEqual(self.see(code, a)["secondsLeft"], before, delta=2)
+            self.app.tick()
+            self.assertEqual(g.turn_no, 0)
+            with self.app.lock:                         # the server is down for an hour
+                g.clock_at -= 3600
+            self.halt()
+            self.boot()
+            self.assertAlmostEqual(self.see(code, a)["secondsLeft"], before, delta=2)
+
+    def test_one_broken_game_does_not_stop_the_others(self):
+        code, (a, b) = self.table({"clock": "turn"})
+        broken, _ = self.table(names=("Cat", "Dan"))
+        self.app.games = {broken: self.app.games[broken], code: self.app.games[code]}
+        whole, server.traceback = server.traceback, type("quiet", (), {"print_exc": staticmethod(lambda: None)})
+        tick = self.app.tick_game
+
+        def fail(g, *rest):
+            if g.code == broken:
+                raise RuntimeError("broken")
+            return tick(g, *rest)
+        self.app.tick_game = fail
+        try:
+            self.here(code, a)
+            with self.app.lock:
+                self.app.games[code].clock_at -= 5000
+            self.app.tick()
+        finally:
+            server.traceback = whole
+        self.assertGreater(self.app.games[code].turn_no, 0)
+
+    def test_invite_address_is_worked_out_when_asked(self):
+        handler = self.http.RequestHandlerClass
+        handler.invite_base, handler.port, real = None, 8123, server.lan_address
+        try:
+            for address in ("127.0.0.1", "192.168.1.9"):
+                server.lan_address = lambda: address
+                self.assertEqual(self.call("/api/info")["inviteBase"], "http://%s:8123" % address)
+        finally:
+            server.lan_address = real
 
     def test_big_screen(self):
         tv, a, b = self.guest("TV"), self.guest("Ann"), self.guest("Bob")
@@ -191,7 +305,9 @@ class ServerTest(unittest.TestCase):
         self.assertTrue(look(a, False)["hand"])
         self.call(path, {"type": "draw", "screen": True}, tv, status=403)
         time.sleep(0.05)
-        self.app.online[code] = {"screen:x"}
+        self.app.online[code] = {"screen:x"}                        # some other screen does not count
+        self.assertTrue(self.app.games[code].can_end(self.app.games[code].players[0]["id"], self.app.online[code]))
+        self.app.online[code] = {"screen:" + self.app.games[code].host}
         self.call(path, {"type": "end"}, a, status=403)
         g = self.app.games[code]
         with self.app.lock:

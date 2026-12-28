@@ -17,6 +17,7 @@ import sqlite3
 import sys
 import threading
 import time
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -30,9 +31,10 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"     # no 0/O, 1/I/L
 BOT_NAMES = ["Casey Jones", "Boxcar Betty", "Steamy Pete", "Caboose Lou", "Diesel Dot",
              "Whistle Walt", "Signal Sue", "Trestle Ted", "Junction June"]
-POLL_SECONDS = 25
+POLL_SECONDS = 10        # also how long someone who closes the page can still seem to be here
 OFFLINE_AFTER = 8
 BOT_DELAY = 0.75         # seconds per computer move: the time the page takes to roll a tile in
+STALL = 2                # a longer gap than this between ticks means the PC slept or the server was down
 KEEP_LOBBY, KEEP_GAME = 2 * 86400, 30 * 86400
 
 
@@ -93,6 +95,8 @@ class App:
         self.presence = {}          # (code, user id) -> [open polls, last seen]
         self.online = {}            # code -> set of user ids
         self.failed = {}            # name key -> [failures, locked until]
+        self.last_tick = 0.0
+        self.faulty = set()         # games whose clock has failed, so the log says it once
         for code, data in store.db.execute("SELECT code, data FROM games"):
             self.games[code] = Game.from_dict(json.loads(data))
 
@@ -125,6 +129,10 @@ class App:
                     uid = current["id"]
                     self.store.run("UPDATE users SET name=?, name_key=?, password=? WHERE id=?",
                                    name, name.casefold(), hashed, uid)
+                    for g in self.games.values():
+                        if g.index(uid) >= 0:
+                            g.rename(uid, name)
+                            self.changed(g)
                     return {"token": None, "user": self.user(uid)}
                 uid = secrets.token_hex(8)
                 self.store.run("INSERT INTO users VALUES(?,?,?,?,?)", uid, name, name.casefold(),
@@ -142,7 +150,7 @@ class App:
             self.store.run("INSERT INTO users VALUES(?,?,NULL,NULL,?)", uid, name, time.time())
             return self.sign_in(uid)
 
-    def login(self, body):
+    def login(self, body, current=None):
         key = " ".join(str(body.get("name") or "").split()).casefold()
         with self.lock:
             fails = self.failed.get(key, [0, 0])
@@ -160,7 +168,38 @@ class App:
                     self.failed[key] = [0, time.time() + 60]
                 raise Problem(401, "Wrong name or password")
             self.failed.pop(key, None)
+            if current and current["guest"]:
+                self.merge(current["id"], row[0])
             return self.sign_in(row[0])
+
+    def merge(self, guest, uid):
+        """A guest signs in to an account they already have: their seats and results go with them."""
+        name = self.user(uid)["name"]
+        for g in list(self.games.values()):
+            i = g.index(guest)
+            if i < 0 and g.host != guest:
+                continue
+            if g.host == guest:
+                g.host = uid
+            if i >= 0 and g.index(uid) < 0:
+                g.players[i]["id"] = uid
+                g.rename(uid, name)
+            elif i >= 0 and g.status == "lobby":        # the account already has a seat here
+                g.remove_player(guest)
+            elif i >= 0:
+                g.players[i]["auto"] = True
+            g.touch()
+            self.changed(g)
+        with self.store.db as db:
+            for row, data in db.execute("SELECT id, data FROM history WHERE instr(data, ?)", (guest,)).fetchall():
+                game = json.loads(data)
+                if not any(p["id"] == uid for p in game["players"]):
+                    for p in game["players"]:
+                        if p["id"] == guest:
+                            p["id"] = uid
+                    db.execute("UPDATE history SET data=? WHERE id=?", (json.dumps(game), row))
+            db.execute("DELETE FROM sessions WHERE user_id=?", (guest,))
+            db.execute("DELETE FROM users WHERE id=?", (guest,))
 
     def stats(self, uid, people_only):
         totals, mine = {}, []
@@ -234,6 +273,7 @@ class App:
         return sorted(rows, key=lambda r: -r["at"])
 
     def act(self, game, user, body):
+        self.wake()
         kind, uid = body.get("type"), user["id"]
         if kind == "join":
             game.add_player(uid, user["name"], color=body.get("color"))
@@ -284,8 +324,9 @@ class App:
                 raise Problem(400, "No such seat")
             game.remove_player(game.players[seat]["id"])
         elif kind == "start":
-            if not game.big:            # nobody should have to walk over to the big screen
-                lobby_host()
+            if game.status == "lobby" and len(game.players) >= 2 and not game.can_start(
+                    uid, self.online.get(game.code, ())):
+                raise Problem(403, "Only the host can start the game")
             game.start()
         elif kind == "autopilot":           # let the computer play for someone who dropped out
             seat = number("seat")
@@ -348,7 +389,9 @@ class App:
                 {"id": p["id"], "name": p["name"], "bot": p["bot"], "scores": p["scores"],
                  "total": sum(p["scores"]), "roundsWon": p["roundsWon"], "won": i in won}
                 for i, p in enumerate(game.players)]}
-            self.store.run("INSERT INTO history(at, data) VALUES(?,?)", time.time(), json.dumps(data))
+            with self.store.db as db:       # both or neither, so a power cut can't record it twice
+                db.execute("INSERT INTO history(at, data) VALUES(?,?)", (time.time(), json.dumps(data)))
+                db.execute("REPLACE INTO games VALUES(?,?)", (game.code, json.dumps(game.to_dict())))
         self.changed(game)
 
     def delete(self, code):
@@ -391,58 +434,80 @@ class App:
                 raise Problem(404, "%s ended this game" % self.ended.get(game.code, "The host"))
             if not screen and game.index(uid) < 0:
                 raise Problem(410, "You were removed from this game")
+            self.wake()
             return game.view(uid, self.online.get(game.code, ()), screen)
 
     # -- the clock --
+    def wake(self):
+        """Nobody's thinking time should pay for the PC sleeping or the server being down."""
+        now = time.time()
+        if not 0 <= now - self.last_tick <= STALL:
+            for g in self.games.values():
+                g.clock_at = now
+            self.last_tick = now
+
     def tick(self):
         now = time.time()
         with self.lock:
+            self.wake()
+            self.last_tick = now
             online = {}
             for (code, uid), (active, last) in list(self.presence.items()):
                 if active or now - last < OFFLINE_AFTER:
                     online.setdefault(code, set()).add(uid)
                 else:
                     del self.presence[(code, uid)]
-            for code, g in list(self.games.items()):
-                here = online.get(code, set())
-                if here != self.online.get(code, set()):
-                    self.online[code] = here
-                    g.version += 1
-                    self.lock.notify_all()
-                if now - g.updated > (KEEP_LOBBY if g.status in ("lobby", "finished") else KEEP_GAME):
-                    self.delete(code)
-                elif g.status == "roundEnd" and here:
-                    self.advance(g)
-                elif g.status == "playing":
-                    if not here:
-                        g.turn_at = now             # nobody watching: everything waits
-                        g.run_clock(now, paused=True)
-                        continue
-                    robot = g.me["bot"] or g.me["auto"]
-                    if robot and now - g.turn_at >= BOT_DELAY:
-                        bot_step(g)
-                        self.after(g)
-                        continue
-                    g.run_clock(now)
-                    if g.out_of_time() and not robot:
-                        g.say("%s ran out of time." % g.me["name"])
-                        turn = g.turn_no
-                        while g.status == "playing" and g.turn_no == turn:
-                            bot_step(g)
-                        self.after(g)
+            for g in list(self.games.values()):
+                try:
+                    self.tick_game(g, now, online.get(g.code, set()))
+                except Exception:                   # one bad game must not stop the rest
+                    if g.code not in self.faulty:
+                        self.faulty.add(g.code)
+                        traceback.print_exc()
+
+    def tick_game(self, g, now, here):
+        if here != self.online.get(g.code, set()):
+            self.online[g.code] = here
+            g.version += 1
+            self.lock.notify_all()
+        if now - g.updated > (KEEP_LOBBY if g.status in ("lobby", "finished") else KEEP_GAME):
+            self.delete(g.code)
+        elif g.status == "roundEnd" and here:
+            self.advance(g)
+        elif g.status == "playing":
+            if not here:
+                g.turn_at = now                     # nobody watching: everything waits
+                g.run_clock(now, paused=True)
+                return
+            robot = g.me["bot"] or g.me["auto"]
+            if robot and now - g.turn_at >= BOT_DELAY:
+                bot_step(g)
+                self.after(g)
+                return
+            g.run_clock(now)
+            if g.out_of_time() and not robot:
+                g.say("%s ran out of time." % g.me["name"])
+                turn = g.turn_no
+                while g.status == "playing" and g.turn_no == turn:
+                    bot_step(g)
+                self.after(g)
 
     def save(self):
         with self.lock:
             codes, self.dirty = self.dirty, set()
             if not codes:
                 return
-            with self.store.db as db:
-                for code in codes:
-                    if code in self.games:
-                        db.execute("REPLACE INTO games VALUES(?,?)",
-                                   (code, json.dumps(self.games[code].to_dict())))
-                    else:
-                        db.execute("DELETE FROM games WHERE code=?", (code,))
+            try:
+                with self.store.db as db:
+                    for code in codes:
+                        if code in self.games:
+                            db.execute("REPLACE INTO games VALUES(?,?)",
+                                       (code, json.dumps(self.games[code].to_dict())))
+                        else:
+                            db.execute("DELETE FROM games WHERE code=?", (code,))
+            except Exception:                       # a full disk, say: try again next time
+                self.dirty |= codes
+                raise
 
     def clock(self):
         n = 0
@@ -453,8 +518,7 @@ class App:
                 self.tick()
                 if n % 12 == 0:
                     self.save()
-            except Exception:                       # one bad game must not stop the rest
-                import traceback
+            except Exception:
                 traceback.print_exc()
 
 
@@ -465,6 +529,7 @@ class Handler(BaseHTTPRequestHandler):
     timeout = 60
     app = invite_base = None
     public_url = False
+    port = 8080
 
     def log_message(self, *args):
         pass
@@ -503,7 +568,6 @@ class Handler(BaseHTTPRequestHandler):
         except (ConnectionError, socket.timeout):
             self.close_connection = True
         except Exception:
-            import traceback
             traceback.print_exc()
             self.reply(500, {"error": "Something broke on the server"})
 
@@ -528,7 +592,8 @@ class Handler(BaseHTTPRequestHandler):
             raise Problem(413, "Request too large")
         try:
             body = json.loads(self.rfile.read(size) or b"{}")
-        except ValueError:
+            json.dumps(body, ensure_ascii=False).encode()       # half a character can't be stored
+        except (ValueError, RecursionError):
             raise Problem(400, "Bad request")
         if not isinstance(body, dict):
             raise Problem(400, "Bad request")
@@ -555,12 +620,13 @@ class Handler(BaseHTTPRequestHandler):
         with app.lock:
             user = app.user_from_token(token) if token else None
         if path == "info":
-            return {"app": "mexican-train", "inviteBase": self.invite_base,
+            # Worked out each time: Wi-Fi may connect, or the address change, after the server starts.
+            return {"app": "mexican-train", "inviteBase": self.invite_base or lan_url(self.port),
                     "publicUrl": self.public_url, "rules": DEFAULT_RULES}
         if post and path == "register":
             return app.register(body, user)
         if post and path == "login":
-            return app.login(body)
+            return app.login(body, user)
         if post and path == "guest":
             return app.guest(body)
         if not user:
@@ -568,7 +634,7 @@ class Handler(BaseHTTPRequestHandler):
         parts = path.split("/")
         if parts[0] == "games" and len(parts) == 2 and not post:
             version = query.get("v", ["0"])[0]
-            return app.poll(parts[1], user, int(version) if version.isdigit() else 0,
+            return app.poll(parts[1], user, int(version) if re.fullmatch("[0-9]{1,18}", version) else 0,
                             query.get("screen") == ["1"])
         with app.lock:
             if post and path == "logout":
@@ -606,6 +672,10 @@ def lan_address():
             return "127.0.0.1"
 
 
+def lan_url(port):
+    return "http://%s:%d" % (lan_address(), port)
+
+
 def main():
     ap = argparse.ArgumentParser(description="Mexican Train game server")
     ap.add_argument("--port", type=int, default=8080)
@@ -631,8 +701,12 @@ def main():
         return
 
     app = Handler.app = App(store)
-    Handler.invite_base = (args.public_url or "http://%s:%d" % (lan_address(), args.port)).rstrip("/")
-    Handler.public_url = bool(args.public_url)
+    Handler.port, Handler.public_url = args.port, bool(args.public_url)
+    private = args.host in ("127.0.0.1", "localhost", "::1")
+    if args.public_url or private:
+        Handler.invite_base = (args.public_url or "http://localhost:%d" % args.port).rstrip("/")
+    others = ("only this PC can connect, because of --host" if private and not args.public_url
+              else Handler.invite_base or lan_url(args.port))
     try:
         server = Server((args.host, args.port), Handler)
     except OSError as e:
@@ -644,7 +718,7 @@ def main():
     threading.Thread(target=app.clock, daemon=True).start()
     print("Mexican Train is running. Leave this window open.\n"
           "  On this PC:     http://localhost:%d\n  Everyone else:  %s\n"
-          "Press Ctrl+C to stop. Games in progress are saved." % (args.port, Handler.invite_base),
+          "Press Ctrl+C to stop. Games in progress are saved." % (args.port, others),
           flush=True)
     try:
         server.serve_forever()

@@ -276,40 +276,6 @@ def logo():
     shoot(out("logo"), -4.75, 4.75, -.35, 3.5, 128)
 
 
-def steam(points):
-    """Real volumetric steam: soft balls of noisy density."""
-    for i, (p, r, k) in enumerate(points):
-        bpy.ops.mesh.primitive_uv_sphere_add(radius=1, location=p, segments=24, ring_count=12)
-        o = bpy.context.object
-        o.scale = (r, r, r * .85)
-        m = bpy.data.materials.new("steam%d" % i)
-        m.use_nodes = True
-        nt = m.node_tree
-        nt.nodes.remove(nt.nodes["Principled BSDF"])
-        tc, ln, n, a, mul, vol = (nt.nodes.new("ShaderNode" + x) for x in ("TexCoord", "VectorMath", "TexNoise", "MapRange", "Math", "VolumePrincipled"))
-        ln.operation, mul.operation = "LENGTH", "MULTIPLY_ADD"
-        mp = nt.nodes.new("ShaderNodeMapping")
-        mp.inputs["Location"].default_value = (i * 3.1, 0, 0)
-        nt.links.new(tc.outputs["Object"], ln.inputs[0])
-        nt.links.new(tc.outputs["Object"], mp.inputs[0])
-        nt.links.new(mp.outputs[0], n.inputs["Vector"])
-        n.inputs["Scale"].default_value, n.inputs["Detail"].default_value = 2.2, 5
-        # density = clamp(noise*1.6 - distance) * k
-        mul.inputs[1].default_value = 1.9
-        neg = nt.nodes.new("ShaderNodeMath")
-        neg.operation, neg.inputs[1].default_value = "MULTIPLY", -1.15
-        nt.links.new(ln.outputs["Value"], neg.inputs[0])
-        nt.links.new(n.outputs["Fac"], mul.inputs[0])
-        nt.links.new(neg.outputs[0], mul.inputs[2])
-        a.inputs[1].default_value, a.inputs[2].default_value, a.inputs[4].default_value = .1, .8, k
-        nt.links.new(mul.outputs[0], a.inputs[0])
-        nt.links.new(a.outputs[0], vol.inputs["Density"])
-        vol.inputs["Color"].default_value = (.97, .95, .93, 1)
-        vol.inputs["Anisotropy"].default_value = .2
-        nt.links.new(vol.outputs[0], nt.nodes["Material Output"].inputs["Volume"])
-        o.data.materials.append(m)
-
-
 def mesa(x, y, w, h, color, seed):
     """Flat-topped butte with strata, worn by noise."""
     rnd, n = np.random.default_rng(seed), 160
@@ -327,6 +293,7 @@ def mesa(x, y, w, h, color, seed):
 
 
 def hero():
+    """The title scene. Its smoke is animated by the page (see .steam in fancy.css), so none is rendered."""
     clock = [time.time()]
 
     def lap(what):
@@ -402,7 +369,6 @@ def hero():
         x += half
         freeze()
     lap("wagons")
-    steam([((.85, .0, 2.5), .28, 5), ((1.05, .05, 2.95), .42, 4), ((1.45, .1, 3.4), .58, 3), ((2.05, .2, 3.8), .72, 2.3), ((2.8, .35, 4.15), .9, 1.7), ((3.8, .5, 4.45), 1.1, 1.2), ((5.0, .7, 4.7), 1.3, .8), ((.6, -.75, .3), .3, 2.2), ((.95, -1.0, .28), .38, 1.4)])
     for o in sc.objects:
         o["done"] = 1
     # Lineside

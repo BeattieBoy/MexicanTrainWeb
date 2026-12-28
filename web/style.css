@@ -1,6 +1,6 @@
 :root{
   --night:#14312d;--deep:#0e2422;--panel:#1d423c;--line:#3c625a;
-  --paper:#f5e8cb;--paper2:#eadab5;--ink:#241f1b;--soft:#6d5f4a;
+  --paper:#f5e8cb;--paper2:#eadab5;--ink:#241f1b;--soft:#5b4e3b;
   --red:#c8372d;--brass:#e2a83e;--green:#1d7a46;--mist:#b9cdc3;
   --s:28px;
   --slab:Rockwell,"Roboto Slab","Zilla Slab","DejaVu Serif",Georgia,serif;
@@ -8,8 +8,8 @@
   --board:"Cascadia Mono","DejaVu Sans Mono",Menlo,Consolas,monospace;
 }
 *{box-sizing:border-box}
-html,body{margin:0;height:100%}
-body{background:var(--night);color:var(--paper);font:16px/1.45 var(--text);-webkit-text-size-adjust:100%;overflow-wrap:break-word}
+html{min-height:100%}
+body{margin:0;min-height:100vh;background:var(--night);color:var(--paper);font:16px/1.45 var(--text);-webkit-text-size-adjust:100%;overflow-wrap:break-word}
 h1,h2,h3{font-family:var(--slab);line-height:1.15;margin:0;text-wrap:balance}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer;touch-action:manipulation}
@@ -41,27 +41,32 @@ button:disabled{cursor:default;opacity:.45}
 .card p{margin:0 0 12px}
 .muted{color:var(--soft);font-size:14px}
 .field{display:block;margin-bottom:12px;font-weight:600}
+.wrong{color:#a3201a;font-weight:700}.wrong:empty{display:none}
 .field input,.card select{display:block;width:100%;min-height:44px;margin-top:4px;padding:8px 11px;border:2px solid #b8a67e;border-radius:6px;background:#fffaf0;color:var(--ink);font-weight:400;font-size:16px}
 .code-input{font-family:var(--board);text-transform:uppercase;letter-spacing:.25em;font-size:22px!important}
 .tabs{display:flex;gap:4px;margin-bottom:16px;border-bottom:2px solid #b8a67e}
 .tabs button{flex:1;background:none;border:0;border-bottom:4px solid transparent;min-height:44px;font-weight:700;color:var(--soft);padding:4px}
 .tabs button[aria-selected=true]{color:var(--ink);border-color:var(--red)}
 
-/* Tickets have punched ends. */
-.ticket{--hole:radial-gradient(circle 10px at 0 50%,#0000 98%,#000) left/51% 100% no-repeat,radial-gradient(circle 10px at 100% 50%,#0000 98%,#000) right/51% 100% no-repeat;
-  -webkit-mask:var(--hole);mask:var(--hole);background:var(--paper);color:var(--ink);padding:16px 26px}
+/* Tickets have cut corners and a thin line just inside the edge. No punched holes: beside a code they read as a period. */
+.ticket{--cut:14px;position:relative;isolation:isolate;background:var(--paper);color:var(--ink);padding:16px 26px}
+.ticket,.ticket::before,.ticket::after{clip-path:polygon(var(--cut) 0,calc(100% - var(--cut)) 0,100% var(--cut),100% calc(100% - var(--cut)),calc(100% - var(--cut)) 100%,var(--cut) 100%,0 calc(100% - var(--cut)),0 var(--cut))}
+.ticket::before,.ticket::after{content:"";position:absolute;z-index:-1}
+.ticket::before{inset:5px;--cut:11.1px;background:#8a5a2b}
+.ticket::after{inset:6.5px;--cut:10.2px;background:inherit}
+.ticket:focus-visible::before{inset:0;--cut:14px;background:var(--red)}
+.ticket:focus-visible::after{inset:4px;--cut:11.7px}
 button.ticket{display:flex;gap:14px;align-items:center;justify-content:space-between;width:100%;text-align:left;border:0;margin-bottom:10px;min-height:66px}
 .running{display:flex;align-items:center;gap:12px;margin-bottom:10px}
 .running .ticket{margin:0;flex:1;min-width:0}
 .running .btn{flex:none}
 button.ticket:hover{background:#fff6df}
-.ticket .stub{font-family:var(--board);font-weight:700;font-size:20px}
-/* The invite has cut corners and a thin line just inside its edge. No punched holes: beside the code they read as a period. */
-.ticket.invite{-webkit-mask:none;mask:none;position:relative;isolation:isolate;padding:28px 32px 28px 52px;--cut:22px}
-.ticket.invite,.invite::before,.invite::after{clip-path:polygon(var(--cut) 0,calc(100% - var(--cut)) 0,100% var(--cut),100% calc(100% - var(--cut)),calc(100% - var(--cut)) 100%,var(--cut) 100%,0 calc(100% - var(--cut)),0 var(--cut))}
-.invite::before,.invite::after{content:"";position:absolute;z-index:-1}
-.invite::before{inset:8px;--cut:17.3px;background:#8a5a2b}
-.invite::after{inset:10px;--cut:16.1px;background:inherit}
+.ticket .stub{font-family:var(--board);font-weight:700;font-size:20px;text-align:right}
+.ticket .stub small{display:block;font:700 14px/1.4 var(--text);color:#8d1d13;white-space:nowrap}
+#running:not(:empty){margin-bottom:18px}
+.ticket.invite{padding:28px 32px 28px 52px;--cut:22px}
+.ticket.invite::before{inset:8px;--cut:17.3px}
+.ticket.invite::after{inset:10px;--cut:16.1px}
 .invite{display:flex;gap:20px;align-items:center;margin-bottom:18px;flex-wrap:wrap;justify-content:center}
 .invite .qr{width:150px;flex:none}
 .invite .bigcode{font:800 clamp(38px,9vw,58px)/1.1 var(--board);letter-spacing:.12em}
@@ -79,7 +84,8 @@ button.ticket:hover{background:#fff6df}
 .rule:last-child{border:0}
 .rule small{display:block;color:var(--soft);font-weight:400}
 .rule label{font-weight:600;flex:1;min-width:0}
-.card .rule select{width:auto;max-width:60%;margin:0;flex:none}
+.card select{appearance:none;-webkit-appearance:none;padding-right:34px;background:#fffaf0 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%238a5a2b' stroke-width='2.2'/%3E%3C/svg%3E") calc(100% - 12px) 50%/13px no-repeat}
+.card .rule select{width:auto;max-width:72%;margin:0;flex:none}
 .switch{appearance:none;-webkit-appearance:none;flex:none;width:52px;height:30px;border-radius:15px;background:#a99872;position:relative;cursor:pointer;margin:0;transition:background .15s}
 .switch::after{content:"";position:absolute;left:4px;top:4px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .15s}
 .switch:checked{background:var(--green)}
@@ -93,7 +99,13 @@ th:first-child,td:first-child{text-align:left}
 th{font-size:13px;color:var(--soft)}
 tr.you td{font-weight:700;background:#efd9a5}
 details{border-bottom:1px solid #d8c69c;padding:4px 0}
-summary{cursor:pointer;padding:8px 0}
+summary{cursor:pointer;padding:8px 0;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"";display:inline-block;width:12px;height:12px;margin-right:9px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%238a5a2b' stroke-width='2.2'/%3E%3C/svg%3E") center/contain no-repeat;transform:rotate(-90deg);transition:transform .15s}
+details[open]>summary::before{transform:none}
+.rules>summary{font-family:var(--slab);font-size:18px;padding:12px 0}
+td .left{margin-left:auto}
+.results td:last-child{white-space:normal}
 
 /* ---- the table ---- */
 .table{height:100vh;height:100dvh;display:flex;flex-direction:column;background:var(--night)}
@@ -146,6 +158,8 @@ summary{cursor:pointer;padding:8px 0}
 .car.new .tile{animation:couple .75s cubic-bezier(.35,0,.25,1) calc(-1*var(--since,0ms))}
 .measuring .car,.measuring .car .tile{animation:none!important}
 .car.new .tile rect{stroke:var(--brass);stroke-width:7}
+.car.new~.need,.car.new~.fork .need{animation:badge .75s both calc(-1*var(--since,0ms))}
+@keyframes badge{0%,75%{opacity:0}}
 @keyframes couple{from{transform:translateX(140px);opacity:0}25%{opacity:1}}
 .car.open-double .tile rect{stroke:var(--red);stroke-width:9}
 .fork{flex:1 0 auto;display:flex;flex-direction:column;gap:5px;align-items:stretch;min-width:max-content}
@@ -162,9 +176,9 @@ summary{cursor:pointer;padding:8px 0}
 .need span{font:800 15px/1 var(--board);color:var(--paper);background:#0e2422;border:2px solid var(--line);border-radius:5px;padding:4px 6px;margin:0}
 .need button{scroll-margin-inline:14px;min-width:54px;min-height:calc(var(--s) + 14px);border:3px dashed #8df0b2;border-radius:8px;background:#8df0b233;color:#fff;font-weight:800;animation:pulse 1.100s infinite alternate}
 @keyframes pulse{to{background:#8df0b266}}
-.active .smoke circle,.departing .smoke circle{animation:puff 1.800s infinite ease-out}
-.active .smoke circle:nth-child(2){animation-delay:.5s}
-.active .smoke circle:nth-child(3){animation-delay:1s}
+.active .smoke circle,.departing .smoke circle,.poster .smoke circle{animation:puff 1.800s infinite ease-out}
+.active .smoke circle:nth-child(2),.poster .smoke circle:nth-child(2){animation-delay:.5s}
+.active .smoke circle:nth-child(3),.poster .smoke circle:nth-child(3){animation-delay:1s}
 .loco .smoke{opacity:0}.active .loco .smoke,.departing .loco .smoke,.poster .loco .smoke{opacity:.75}
 @keyframes puff{from{transform:translate(0,8px);opacity:0}30%{opacity:.8}to{transform:translate(12px,-8px);opacity:0}}
 
@@ -182,6 +196,9 @@ summary{cursor:pointer;padding:8px 0}
 .hand .sel{transform:translateY(-8px)}
 .hand .sel .tile rect{fill:#ffe9a8;stroke:var(--brass);stroke-width:10}
 .hand .lift{opacity:.25}
+/* The tile just drawn */
+.hand .drawn{animation:drawn 2.4s ease-out calc(-1*var(--since,0ms))}
+@keyframes drawn{0%,40%{filter:drop-shadow(0 0 7px #ffd25e) drop-shadow(0 0 3px #ffd25e)}0%{transform:translateY(-26px)}16%{transform:none}}
 .ghost{position:fixed;z-index:50;pointer-events:none;transform:translate(-50%,-70%) rotate(4deg);filter:drop-shadow(0 8px 8px #0008)}
 .ghost .tile{width:var(--h);height:calc(var(--h)*2)}
 
@@ -191,11 +208,18 @@ summary{cursor:pointer;padding:8px 0}
 .sheet h2{font-size:26px;margin-bottom:4px}
 .sheet .foot{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end;margin-top:16px}
 .sheet h3{margin:18px 0 6px}
+/* Buttons stay in view while a long sheet scrolls */
+.sheet .foot{--pad:20px;--end:var(--paper);position:sticky;bottom:calc(-1*var(--pad));margin:16px -7px calc(-1*var(--pad));padding:14px 7px var(--pad);background:linear-gradient(#0000,var(--end) 14px)}
+@media (max-width:699px){.sheet .foot.many{position:static;background:none}}
+.sheet:focus{outline-color:transparent}
+.sheet p{margin:0 0 10px}
+.sheet dl{margin:0 0 10px;display:grid;grid-template-columns:auto 1fr;gap:4px 14px}.sheet dt{font-weight:700}.sheet dd{margin:0}
 .left{display:flex;flex-wrap:wrap;gap:3px;max-width:330px;justify-content:flex-end}
 .left .tile{width:32px;height:16px}
+.left.demo{justify-content:flex-start;margin:4px 0 12px}.left.demo .tile{width:76px;height:38px}
 .log{margin:0;padding-left:20px;font-size:14px}
-#toast{position:fixed;z-index:60;left:50%;top:64px;transform:translate(-50%,-20px);opacity:0;pointer-events:none;background:var(--ink);color:var(--paper);border:2px solid var(--brass);border-radius:8px;padding:10px 16px;max-width:90vw;transition:.2s}
-#toast.show{opacity:1;transform:translate(-50%,0)}
+#toast{position:fixed;z-index:60;inset-inline:0;top:12px;width:max-content;margin:0 auto;transform:translateY(-20px);text-align:center;opacity:0;pointer-events:none;background:var(--ink);color:var(--paper);border:2px solid var(--brass);border-radius:8px;padding:10px 16px;max-width:min(92vw,520px);text-wrap:balance;transition:opacity .2s,transform .2s}
+#toast.show{opacity:1;transform:none}
 
 @media (max-width:560px){
   :root{--s:23px}
@@ -204,7 +228,17 @@ summary{cursor:pointer;padding:8px 0}
   .status{font-size:14px;padding:7px 10px}
   .yard{padding:6px 0;gap:6px 0}
   .platform{padding-inline:6px}
-  .ticket{padding-inline:22px}
+  .ticket{padding-inline:20px}
+  .card .rule.pick{flex-wrap:wrap;gap:6px}
+  .card .rule.pick label{flex-basis:100%}
+  .card .rule.pick select{width:100%;max-width:100%}
+  /* Leftover tiles get a line of their own under each player */
+  .results tr{display:grid;grid-template-columns:minmax(0,1fr) 88px 58px;border-bottom:1px solid #d8c69c}
+  .results th,.results td{border:0;padding-inline:8px}
+  .results td:first-child{white-space:normal}
+  .results th:last-child,.results td.none{display:none}
+  .results td:last-child{grid-column:1/-1;padding-top:0}
+  .results td .left{max-width:none;justify-content:flex-start;margin:0}
   .ticket.invite{padding:24px 22px 24px 32px}
 }
 @media (min-width:1150px){

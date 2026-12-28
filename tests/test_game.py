@@ -134,6 +134,13 @@ class Rules(unittest.TestCase):
                 g.play(0, tile(5, 6), 0, 1)
                 self.assertEqual(g.status, "roundEnd")
 
+    def test_last_double_wins_when_it_could_never_be_covered(self):
+        g = rigged({"finishOnDouble": False}, [[(12, 5), (5, 5)], [(1, 2), (0, 0)]], boneyard=[(8, 9)])
+        put(g, 0, (12, 5))
+        g.players[0]["hand"], g.boneyard = [tile(5, 5)], []
+        g.play(0, tile(5, 5), 0, 0)
+        self.assertEqual((g.status, g.round_winner), ("roundEnd", 0))
+
     def test_optional_draw_and_draw_until(self):
         g = rigged({"mustPlay": False}, [[(12, 3), (0, 1)], [(12, 1), (0, 3)]], boneyard=[(7, 7), (8, 8)])
         self.assertTrue(g.can_draw(g.legal()))
