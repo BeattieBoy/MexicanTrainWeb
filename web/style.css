@@ -56,6 +56,12 @@ button.ticket{display:flex;gap:14px;align-items:center;justify-content:space-bet
 .running .btn{flex:none}
 button.ticket:hover{background:#fff6df}
 .ticket .stub{font-family:var(--board);font-weight:700;font-size:20px}
+/* The invite has cut corners and a thin line just inside its edge. No punched holes: beside the code they read as a period. */
+.ticket.invite{-webkit-mask:none;mask:none;position:relative;isolation:isolate;padding:28px 32px 28px 52px;--cut:22px}
+.ticket.invite,.invite::before,.invite::after{clip-path:polygon(var(--cut) 0,calc(100% - var(--cut)) 0,100% var(--cut),100% calc(100% - var(--cut)),calc(100% - var(--cut)) 100%,var(--cut) 100%,0 calc(100% - var(--cut)),0 var(--cut))}
+.invite::before,.invite::after{content:"";position:absolute;z-index:-1}
+.invite::before{inset:8px;--cut:17.3px;background:#8a5a2b}
+.invite::after{inset:10px;--cut:16.1px;background:inherit}
 .invite{display:flex;gap:20px;align-items:center;margin-bottom:18px;flex-wrap:wrap;justify-content:center}
 .invite .qr{width:150px;flex:none}
 .invite .bigcode{font:800 clamp(38px,9vw,58px)/1.1 var(--board);letter-spacing:.12em}
@@ -137,9 +143,10 @@ summary{cursor:pointer;padding:8px 0}
 .wheels{width:calc(100% - 6px);height:9px;position:relative;margin-top:-1px;margin-bottom:5px;background:
   radial-gradient(circle at 50% 50%,#cbbd9a 0 1.500px,#151312 2px 4.200px,#0000 4.700px) 12% 0/10px 9px no-repeat,
   radial-gradient(circle at 50% 50%,#cbbd9a 0 1.500px,#151312 2px 4.200px,#0000 4.700px) 88% 0/10px 9px no-repeat}
-.car.new .tile{animation:couple .9s cubic-bezier(.2,.8,.3,1.200)}
+.car.new .tile{animation:couple .75s cubic-bezier(.35,0,.25,1) calc(-1*var(--since,0ms))}
+.measuring .car,.measuring .car .tile{animation:none!important}
 .car.new .tile rect{stroke:var(--brass);stroke-width:7}
-@keyframes couple{from{transform:translateX(70px);opacity:.2}}
+@keyframes couple{from{transform:translateX(140px);opacity:0}25%{opacity:1}}
 .car.open-double .tile rect{stroke:var(--red);stroke-width:9}
 .fork{flex:1 0 auto;display:flex;flex-direction:column;gap:5px;align-items:stretch;min-width:max-content}
 .fork>.branch{display:flex;align-items:flex-end;position:relative}
@@ -162,11 +169,12 @@ summary{cursor:pointer;padding:8px 0}
 @keyframes puff{from{transform:translate(0,8px);opacity:0}30%{opacity:.8}to{transform:translate(12px,-8px);opacity:0}}
 
 /* The station platform holding your tiles */
-.platform{background:var(--deep);border-top:5px solid var(--brass);padding:8px 10px max(10px,env(safe-area-inset-bottom))}
-.tools{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
-.tools .news{flex:1;min-width:130px;font-size:14px;color:var(--mist);background:none;border:0;text-align:left;padding:4px 0;min-height:36px;line-height:1.3}
-.hand{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;max-height:42vh;overflow-y:auto;padding:9px 2px 4px;min-height:60px}
-.hand button{flex:none;background:none;border:0;padding:0;border-radius:7px;touch-action:none;-webkit-user-select:none;user-select:none;transition:transform .12s}
+.platform{background:var(--deep);border-top:5px solid var(--brass);padding:4px 10px max(5px,env(safe-area-inset-bottom))}
+.tools{display:flex;gap:8px;align-items:center;margin-bottom:2px;flex-wrap:wrap}
+.acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tools .news{flex:1;min-width:130px;font-size:14px;color:var(--mist);background:none;border:0;text-align:left;padding:2px 0;min-height:28px;line-height:1.3}
+.hand{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;max-height:42vh;overflow-y:auto;padding:9px 2px 3px;min-height:60px}
+.hand button{-webkit-tap-highlight-color:transparent;flex:none;background:none;border:0;padding:0;border-radius:7px;touch-action:none;-webkit-user-select:none;user-select:none;transition:transform .12s}
 .hand .tile{width:var(--h);height:calc(var(--h)*2);pointer-events:none}
 .hand.turn .dud{opacity:.5}
 .hand .ok .tile rect{stroke:#3fae6a;stroke-width:8}
@@ -197,11 +205,19 @@ summary{cursor:pointer;padding:8px 0}
   .yard{padding:6px 0;gap:6px 0}
   .platform{padding-inline:6px}
   .ticket{padding-inline:22px}
+  .ticket.invite{padding:24px 22px 24px 32px}
 }
 @media (min-width:1150px){
   :root{--s:32px}
   .yard.many{grid-template-columns:repeat(2,minmax(0,1fr))}
   .yard.many .departing:nth-child(even){grid-column:1/-1}        /* room to drive off the screen, not into a neighbour */
+}
+/* Room to spare: the message and buttons go either side of the tiles, so the board is only as tall as they are */
+@media (min-width:1000px) and (min-height:481px){
+  .platform{display:grid;grid-template-columns:minmax(150px,1fr) auto minmax(150px,1fr);gap:0 10px;align-items:center}
+  .tools{display:contents}
+  .hand{grid-area:1/2}
+  .acts{grid-area:1/3;justify-content:flex-end;gap:4px}
 }
 /* Phones on their side: tiles beside the yard, not under it */
 @media (max-height:480px) and (orientation:landscape){
@@ -217,4 +233,43 @@ summary{cursor:pointer;padding:8px 0}
   .head{font-size:11px;gap:4px;padding-inline:5px}
   .head .fact b{font-size:14px}
   .icon{min-width:36px;padding:6px}
+}
+
+/* ---- Big Screen games ---- */
+/* The shared screen: everything is sized from --s, which fitScreen() in app.js picks */
+.screen .head{font-size:clamp(14px,1.5vw,28px);gap:clamp(8px,1.2vw,24px)}
+.screen .head .fact b{font-size:1.2em}
+.screen .head .status{flex:1;min-width:0;background:none;border:0;box-shadow:none;padding:0;justify-content:center;font-size:1.25em}
+.screen .yard{overflow:hidden;align-content:space-evenly;gap:calc(var(--s)*.120) 0;padding:calc(var(--s)*.2) 0}
+.screen .line{scrollbar-width:none}
+.screen .line::-webkit-scrollbar{display:none}
+.screen .plate{font-size:max(11px,calc(var(--s)*.42));min-height:0;flex-wrap:nowrap}
+.screen .plate b{font-size:max(12px,calc(var(--s)*.5))}
+.screen .plate .tag,.screen .crossing{font-size:max(11px,calc(var(--s)*.42))}
+.screen .need span{font-size:calc(var(--s)*.550)}
+.invite.poster-size .qr{width:min(300px,60vw)}
+.invite.poster-size .bigcode{font-size:clamp(48px,11vw,120px)}
+.invite.poster-size .url{font-size:20px}
+/* The lobby and results, readable from across the room */
+@media (min-width:1500px){.tv .page,.tv .sheet{zoom:1.35}.tv .sheet{max-height:68vh}}
+/* A phone in one: only the player's own dominoes */
+.table.pocket{display:flex}
+.pocket .platform{flex:1;min-height:0;display:flex;flex-direction:column;border-left:0;overflow:hidden}
+.pocket .hand{flex:1;min-height:0;max-height:none;align-content:center}
+.pocket .acts{justify-content:center;min-height:52px;flex:none}
+.choices{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center;min-height:76px;padding:8px 2px;flex:none}
+.choices p{margin:0;text-align:center;color:var(--mist)}
+.choice{min-height:52px;padding:6px 18px;border:2px solid #fff3d6;border-radius:8px;background:linear-gradient(#ffffff3d,#0000 45%,#0000003a),var(--c);color:#fff;font:700 18px/1.15 var(--slab);text-shadow:0 1px 2px #000a;box-shadow:0 0 0 1px #2a140a,0 3px 8px #0008}
+.choice small{display:block;font:600 14px/1.2 var(--text)}
+/* On its side: the message and buttons stand beside the dominoes, which get the full height */
+@media (max-height:480px) and (orientation:landscape){
+  .table.pocket{display:grid;grid-template:auto minmax(0,1fr)/auto minmax(0,1fr)}
+  .pocket .head,.pocket .status{grid-column:auto}
+  .pocket .head{padding-inline:max(8px,env(safe-area-inset-left)) 4px}
+  .pocket .status{align-items:center;padding-block:0;order:0}
+  .pocket .platform{grid-column:1/-1;display:grid;grid-template:minmax(0,1fr) auto/minmax(0,1fr) minmax(128px,21%);gap:0 8px;padding-inline:max(6px,env(safe-area-inset-left)) max(6px,env(safe-area-inset-right))}
+  .pocket .hand{grid-area:1/1/3/2}
+  .pocket .choices{grid-area:1/2;flex-direction:column;flex-wrap:nowrap;overflow-y:auto;min-height:0;gap:8px;padding:8px 2px;justify-content:safe center}
+  .pocket .choice{width:100%;flex:none}
+  .pocket .acts{grid-area:2/2;min-height:0;padding-bottom:4px}
 }

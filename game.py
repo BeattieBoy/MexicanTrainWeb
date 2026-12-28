@@ -88,6 +88,7 @@ class Game:
         self.code = code
         self.host = host
         self.rules = clean_rules(rules)
+        self.big = False                # the trains are on a shared screen; the host need not play
         self.status = "lobby"           # lobby | playing | roundEnd | finished
         self.players = []
         self.round = 0
@@ -175,14 +176,18 @@ class Game:
 
     def remove_player(self, pid):
         self.players = [p for p in self.players if p["id"] != pid]
-        if self.host == pid:
+        if self.host == pid and not self.big:
             humans = [p for p in self.players if not p["bot"]]
             self.host = humans[0]["id"] if humans else None
         self.touch()
 
-    def can_end(self, pid):
+    def can_end(self, pid, online=()):
         """The host may close a game for good; so may anyone once the host has walked away."""
-        if self.status == "finished" or self.index(pid) < 0:
+        if self.status == "finished":
+            return False
+        if self.big:
+            return pid == self.host or (self.index(pid) >= 0 and not any(o.startswith("screen:") for o in online))
+        if self.index(pid) < 0:
             return False
         host = next((p for p in self.players if p["id"] == self.host), None)
         return host is None or host["id"] == pid or (self.status != "lobby" and host["auto"])
@@ -503,14 +508,16 @@ class Game:
         self.log = (self.log + [text])[-60:]
 
     # ---- what one player may see ---------------------------------------
-    def view(self, pid, online=()):
-        pi = self.index(pid)
+    def view(self, pid, online=(), screen=False):
+        """What one person may see. A big screen gets no hand, even if its owner is also playing."""
+        pi = -1 if screen else self.index(pid)
         reveal = self.status in ("roundEnd", "finished")
         mine = self.status == "playing" and pi == self.turn
         moves = self.legal() if mine else []
         return {
             "code": self.code, "version": self.version, "status": self.status,
-            "rules": self.rules, "you": pi, "host": self.index(self.host), "canEnd": self.can_end(pid),
+            "rules": self.rules, "you": pi, "host": self.index(self.host), "canEnd": self.can_end(pid, online),
+            "big": self.big, "isHost": self.host == pid,
             "maxPlayers": SETS[self.rules["maxPip"]],
             "round": self.round, "rounds": self.total_rounds, "engine": self.engine,
             "boneyard": len(self.boneyard), "trains": self.trains,

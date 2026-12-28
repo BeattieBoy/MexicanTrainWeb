@@ -172,6 +172,48 @@ class ServerTest(unittest.TestCase):
         self.call("/api/games/" + code, {"type": "leave"}, a)
         self.call("/api/games/" + code, {"type": "end"}, b)
 
+    def test_big_screen(self):
+        tv, a, b = self.guest("TV"), self.guest("Ann"), self.guest("Bob")
+        code = self.call("/api/games", {"big": True}, tv)["code"]
+        path = "/api/games/" + code
+        look = lambda token, screen: self.call(path + "?v=0" + ("&screen=1" if screen else ""), token=token)
+        self.assertEqual(look(tv, True)["players"], [])
+        self.call(path, {"type": "join"}, a)
+        self.call(path, {"type": "rules", "rules": {"rounds": 3}}, a, status=403)
+        self.call(path, {"type": "rules", "rules": {"rounds": 3}, "screen": True}, tv)
+        self.call(path, {"type": "join"}, b)
+        self.call(path, {"type": "start"}, b)                       # anyone aboard may start
+        view = look(tv, True)
+        self.assertEqual((view["you"], view["hand"], view["legal"]), (-1, [], []))
+        self.assertTrue(all(p["hand"] is None for p in view["players"]))
+        self.assertTrue(view["isHost"] and view["canEnd"])
+        self.assertEqual(look(a, True)["hand"], [])                 # a second screen shows no hand either
+        self.assertTrue(look(a, False)["hand"])
+        self.call(path, {"type": "draw", "screen": True}, tv, status=403)
+        time.sleep(0.05)
+        self.app.online[code] = {"screen:x"}
+        self.call(path, {"type": "end"}, a, status=403)
+        g = self.app.games[code]
+        with self.app.lock:
+            while g.status == "playing":
+                game.bot_step(g)
+        self.call(path, {"type": "ready", "screen": True}, tv)      # the screen can move things along
+        self.assertEqual(g.round, 1)
+        with self.app.lock:
+            while g.status != "finished":
+                game.bot_step(g) if g.status == "playing" else g.next_round()
+            self.app.after(g)
+        again = self.call(path, {"type": "rematch"}, a)["code"]
+        fresh = self.app.games[again]
+        self.assertTrue(fresh.big)
+        self.assertEqual((fresh.host == g.host, [p["name"] for p in fresh.players]), (True, ["Ann"]))
+        self.call(path, {"type": "rematch", "screen": True}, tv)
+        self.assertEqual(len(fresh.players), 1)
+        self.call("/api/games/" + again, {"type": "leave"}, a)
+        self.assertIn(again, self.app.games)                        # still waiting on the screen
+        small = self.call("/api/games", {}, a)["code"]
+        self.call("/api/games/%s?v=0&screen=1" % small, token=b, status=403)
+
     def play_out(self, code, tokens):
         for _ in range(600):
             v = self.see(code, tokens[0])

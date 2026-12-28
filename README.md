@@ -38,6 +38,13 @@ For players elsewhere, put the server behind something that provides HTTPS, such
 Cloudflare Tunnel, Tailscale Funnel, or Caddy, and pass its address with `--public-url`.
 Don't forward the port straight to the internet: passwords would travel unencrypted.
 
+## Big Screen games
+
+For a group in one room: on a TV or computer, choose **Big Screen game** on the home page. That
+device shows all the trains, sized to fit the players. Everyone else scans the code with a phone,
+which shows only their own dominoes and which trains they can play on. The screen isn't a player,
+and nobody's dominoes appear on it until the round is over.
+
 ## Accounts
 
 Guests can play with just a name. An account keeps history and appears in the overall

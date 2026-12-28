@@ -32,7 +32,7 @@ BOT_NAMES = ["Casey Jones", "Boxcar Betty", "Steamy Pete", "Caboose Lou", "Diese
              "Whistle Walt", "Signal Sue", "Trestle Ted", "Junction June"]
 POLL_SECONDS = 25
 OFFLINE_AFTER = 8
-BOT_DELAY = 2.3          # long enough to watch each tile being placed
+BOT_DELAY = 0.75         # seconds per computer move: the time the page takes to roll a tile in
 KEEP_LOBBY, KEEP_GAME = 2 * 86400, 30 * 86400
 
 
@@ -202,14 +202,16 @@ class App:
         self.dirty.add(game.code)
         self.lock.notify_all()
 
-    def create(self, user, rules, color=None):
+    def create(self, user, rules, color=None, big=False):
         if sum(g.host == user["id"] and g.status == "lobby" for g in self.games.values()) >= 5:
             raise Problem(400, "You already have 5 games waiting to start. Close one first.")
         code = ""
         while not code or code in self.games:
             code = "".join(secrets.choice(CODE_LETTERS) for _ in range(5))
         game = self.games[code] = Game(code, user["id"], rules)
-        game.add_player(user["id"], user["name"], color=color)
+        game.big = big
+        if not big:                     # a big screen only shows the trains; people join from their phones
+            game.add_player(user["id"], user["name"], color=color)
         self.changed(game)
         return game
 
@@ -222,10 +224,13 @@ class App:
         rows = []
         for g in self.games.values():
             i = g.index(uid)
-            if i >= 0 and (g.status != "finished" or g.updated > time.time() - 3600):
-                rows.append({"code": g.code, "status": g.status, "round": g.round + 1,
+            if g.status == "finished" and g.updated <= time.time() - 3600:
+                continue
+            for screen in [False] * (i >= 0) + [True] * (g.big and g.host == uid):
+                rows.append({"code": g.code, "screen": screen, "status": g.status, "round": g.round + 1,
                              "rounds": g.total_rounds, "players": [p["name"] for p in g.players],
-                             "yourTurn": g.status == "playing" and g.turn == i, "canEnd": g.can_end(uid), "at": g.updated})
+                             "yourTurn": g.status == "playing" and g.turn == i and not screen,
+                             "canEnd": g.can_end(uid, self.online.get(g.code, ())), "at": g.updated})
         return sorted(rows, key=lambda r: -r["at"])
 
     def act(self, game, user, body):
@@ -235,9 +240,11 @@ class App:
             self.changed(game)
             return {}
         pi = game.index(uid)
-        if pi < 0:
-            raise Problem(403, "You are not in this game")
         host = game.host == uid
+        if game.big and host and body.get("screen") is True:
+            pi = -1                     # acting as the big screen, even if they also play on a phone
+        if pi < 0 and not (game.big and host and kind not in ("play", "draw", "pass", "color", "leave")):
+            raise Problem(403, "You are not in this game")
 
         def number(key):
             value = body.get(key)
@@ -258,7 +265,9 @@ class App:
         elif kind == "color":
             game.set_color(uid, number("color"))
         elif kind == "ready":
-            if game.status == "roundEnd":
+            if game.status == "roundEnd" and pi < 0:
+                game.next_round()
+            elif game.status == "roundEnd":
                 game.players[pi]["ready"] = True
                 game.touch()
                 self.advance(game)
@@ -275,7 +284,8 @@ class App:
                 raise Problem(400, "No such seat")
             game.remove_player(game.players[seat]["id"])
         elif kind == "start":
-            lobby_host()
+            if not game.big:            # nobody should have to walk over to the big screen
+                lobby_host()
             game.start()
         elif kind == "autopilot":           # let the computer play for someone who dropped out
             seat = number("seat")
@@ -287,7 +297,7 @@ class App:
             target["auto"] = True
             game.touch()
         elif kind == "end":
-            if not game.can_end(uid):
+            if not game.can_end(uid, self.online.get(game.code, ())):
                 raise Problem(403, "Only the host can end this game")
             self.ended[game.code] = user["name"]
             while len(self.ended) > 200:
@@ -308,13 +318,18 @@ class App:
             if game.status != "finished":
                 raise Problem(400, "This game is not over")
             if game.next_code not in self.games:
-                fresh = self.create(user, game.rules, game.players[pi]["color"])
+                if game.big:
+                    fresh = self.create({"id": game.host}, game.rules, big=True)
+                    if pi >= 0:
+                        fresh.add_player(uid, user["name"], color=game.players[pi]["color"])
+                else:
+                    fresh = self.create(user, game.rules, game.players[pi]["color"])
                 for p in game.players:
                     if p["bot"]:
                         self.add_bot(fresh)
                 game.next_code = fresh.code
                 game.touch()
-            else:
+            elif pi >= 0:
                 self.games[game.next_code].add_player(uid, user["name"], color=game.players[pi]["color"])
                 self.changed(self.games[game.next_code])
             self.changed(game)
@@ -349,19 +364,22 @@ class App:
             game.next_round()
             self.after(game)
 
-    def poll(self, code, user, version):
+    def poll(self, code, user, version, screen=False):
         with self.lock:
             game = self.get(code)
             uid, i = user["id"], game.index(user["id"])
-            if i < 0:
+            if screen:
+                if not game.big:
+                    raise Problem(403, "That game has no big screen")
+            elif i < 0:
                 if game.status != "lobby":
                     raise Problem(403, "That game has already started")
                 raise Problem(409, "Join first")
-            if game.players[i]["auto"]:
+            if not screen and game.players[i]["auto"]:
                 game.players[i]["auto"] = False      # welcome back
                 game.touch()
                 self.changed(game)
-            seen = self.presence.setdefault((game.code, uid), [0, 0])
+            seen = self.presence.setdefault((game.code, "screen:" + uid if screen else uid), [0, 0])
             seen[0] += 1
             try:
                 self.lock.wait_for(lambda: game.version != version or game.code not in self.games,
@@ -371,9 +389,9 @@ class App:
                 seen[1] = time.time()
             if game.code not in self.games:
                 raise Problem(404, "%s ended this game" % self.ended.get(game.code, "The host"))
-            if game.index(uid) < 0:
+            if not screen and game.index(uid) < 0:
                 raise Problem(410, "You were removed from this game")
-            return game.view(uid, self.online.get(game.code, ()))
+            return game.view(uid, self.online.get(game.code, ()), screen)
 
     # -- the clock --
     def tick(self):
@@ -429,11 +447,11 @@ class App:
     def clock(self):
         n = 0
         while True:
-            time.sleep(0.3)
+            time.sleep(0.1)
             n += 1
             try:
                 self.tick()
-                if n % 4 == 0:
+                if n % 12 == 0:
                     self.save()
             except Exception:                       # one bad game must not stop the rest
                 import traceback
@@ -550,7 +568,8 @@ class Handler(BaseHTTPRequestHandler):
         parts = path.split("/")
         if parts[0] == "games" and len(parts) == 2 and not post:
             version = query.get("v", ["0"])[0]
-            return app.poll(parts[1], user, int(version) if version.isdigit() else 0)
+            return app.poll(parts[1], user, int(version) if version.isdigit() else 0,
+                            query.get("screen") == ["1"])
         with app.lock:
             if post and path == "logout":
                 app.store.run("DELETE FROM sessions WHERE hash=?", app.token_hash(token))
@@ -560,7 +579,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "stats":
                 return app.stats(user["id"], query.get("people") == ["1"])
             if post and path == "games":
-                return {"code": app.create(user, body.get("rules"), body.get("color")).code}
+                return {"code": app.create(user, body.get("rules"), body.get("color"), body.get("big") is True).code}
             if post and parts[0] == "games" and len(parts) == 2:
                 return app.act(app.get(parts[1]), user, body)
         raise Problem(404, "Not found")
