@@ -46,6 +46,21 @@ device shows all the trains, sized to fit the players. Everyone else scans the c
 which shows only their own dominoes and which trains they can play on. The screen isn't a player,
 and nobody's dominoes appear on it until the round is over.
 
+## Install it on a phone or tablet
+
+`web/` also works by itself, without `server.py`. Put on any HTTPS web host, it becomes an app that
+plays against the computer, with no server and, once it has loaded, no internet connection. Games
+and scores stay on the device.
+
+`.github/workflows/app.yml` publishes it with GitHub Pages after each push, if the tests pass. To
+turn that on, choose **Settings > Pages > Source: GitHub Actions**. The app is then at
+https://beattieboy.github.io/MexicanTrainWeb/, and its home page explains how to add it to a home
+screen.
+
+- **iPhone and iPad:** the home screen version keeps its own games, separate from Safari's.
+- **Games with other people** still need `server.py`: open its address in a browser. That page can
+  go on a home screen too, but Android only installs it as a real app over HTTPS.
+
 ## Accounts
 
 Guests can play with just a name. An account keeps history and appears in the overall
@@ -99,7 +114,7 @@ closed the page, anyone still in it can, and in the lobby anyone can start witho
 
 **Fancy graphics** is on by default. Each player can switch it off for their own device, on
 the home page or in the game menu, to get a simpler look that suits slow devices. All the
-artwork is in `web/` (about 1.5 MB), so it travels with the project.
+artwork is in `web/` (about 2 MB), so it travels with the project.
 
 The locomotives, wagons, track and scenery are 3D models rendered to images. `artwork/`
 has the source; you only need it to change the artwork.
@@ -107,4 +122,7 @@ has the source; you only need it to change the artwork.
 ## Code
 
 `game.py` holds the rules and the computer player, `server.py` the web server, accounts
-and storage, and `web/` the page. Run the tests with `python3 -m unittest discover tests`.
+and storage, and `web/` the page. For the app, `web/engine.js` is a copy of `game.py`, `web/solo.js`
+stands in for the server, and `web/sw.js` keeps the files on the device; list any new file in `web/`
+there. A change to `game.py` belongs in `engine.js` too: `tests/test_engine.py` plays the same games
+through both, using Node or Chrome, and fails if they ever differ. Run the tests with `python3 -m unittest discover tests`.

@@ -40,10 +40,12 @@ function toast(text, stay) {
 }
 const hideToast = () => $("#toast").classList.remove("show");
 
+let solo = false;                                        // no server: games against the computer on this device
 async function api(path, body, signal) {
+  if (solo) return Solo.api(path, body, signal);
   const headers = {};
   if (token) headers.Authorization = "Bearer " + token;
-  const res = await fetch("/api/" + path, {
+  const res = await fetch("api/" + path, {
     method: body ? "POST" : "GET", headers, signal, body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
@@ -128,8 +130,8 @@ function ask(title, text, yes, fn, no = "Never mind") {
   showOverlay(sheet(h("h2", {}, title), h("p", {}, text),
     h("div", { class: "foot" }, closeBtn(no), h("button", { id: "yes", class: "btn", onclick: guard(async () => { await fn(); showOverlay(null); }) }, yes))));
 }
-const askEnd = (code, lobby, done) => ask("End game " + code + "?",
-  lobby ? "This closes the game for everyone who has joined. The invite code will stop working."
+const askEnd = (code, lobby, done) => ask(solo ? "End this game?" : "End game " + code + "?",
+  solo ? "This throws the game away. It can't be reopened, and it won't count in your history." : lobby ? "This closes the game for everyone who has joined. The invite code will stop working."
     : "This stops the game for everyone, for good. It can't be reopened, and it won't count in the scores or history.",
   "End the game", async () => {
     if (polling) polling.abort();
@@ -203,6 +205,7 @@ function poster() {
 }
 
 function authPage(mode = "guest", typed) {
+  if (solo) mode = "guest";
   const code = inviteCode();
   const upgrade = me && me.guest;
   if (upgrade && mode === "guest") mode = "register";
@@ -210,8 +213,9 @@ function authPage(mode = "guest", typed) {
   const wrong = h("p", { class: "wrong", role: "alert" });
   const pass = h("input", { id: "pass", type: "password", autocomplete: mode === "login" ? "current-password" : "new-password", required: true });
   const tabs = [["guest", "Play as guest"], ["register", "New account"], ["login", "Sign in"]].filter(t => !(upgrade && t[0] === "guest"));
+  const cover = [helpButton("link"), installLink()];
   const text = {
-    guest: "Just pick a name and play. You can turn this into an account later and keep your results.",
+    guest: solo ? "Take on the computer. Your games and scores stay on this device." : "Just pick a name and play. You can turn this into an account later and keep your results.",
     register: "An account keeps your game history and puts you on the scoreboard, on any device.",
     login: upgrade ? "Your guest games and results will move to the account you sign in to." : "Welcome back.",
   }[mode];
@@ -229,16 +233,53 @@ function authPage(mode = "guest", typed) {
       route();
     }) },
       code && h("p", {}, h("b", {}, "You're invited to game " + code.toUpperCase() + ".")),
-      h("div", { class: "tabs", role: "tablist" }, tabs.map(([id, label]) =>
+      !solo && h("div", { class: "tabs", role: "tablist" }, tabs.map(([id, label]) =>
         h("button", { id: "tab-" + id, type: "button", role: "tab", "aria-selected": String(id === mode), onclick: () => authPage(id, name.value) }, label))),
       h("p", { class: "muted" }, text),
       h("label", { class: "field" }, "Name", name),
       mode !== "guest" && h("label", { class: "field" }, "Password", pass),
       wrong,
       h("div", { class: "row" },
-        h("button", { class: "btn" }, { guest: "Climb aboard", register: "Create account", login: "Sign in" }[mode]),
-        upgrade ? h("button", { type: "button", class: "link", onclick: route }, "Not now") : helpButton("link")))));
+        h("button", { class: "btn" }, { guest: solo && me ? "Change name" : "Climb aboard", register: "Create account", login: "Sign in" }[mode]),
+        upgrade ? h("button", { type: "button", class: "link", onclick: route }, "Not now") : cover))));
 }
+
+/* ---------- putting the game on a home screen ---------- */
+const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
+const android = /Android/.test(navigator.userAgent);
+const installed = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+let installPrompt = null;                                // the browser's own offer, if it makes one
+const canInstall = () => !installed() && Boolean(installPrompt || apple || android);
+const installLink = () => h("span", { class: "install-link", hidden: !canInstall() }, h("button", { type: "button", class: "link", onclick: () => showOverlay(sheet(installTip(), h("div", { class: "foot" }, closeBtn(), installBtn()))) }, "Install app"));
+const installBtn = () => installPrompt && h("button", { class: "btn", onclick: guard(async () => {
+  const offer = installPrompt;
+  installPrompt = null;                                  // it can only be used once
+  offer.prompt();
+  await offer.userChoice;
+  showOverlay(null); showInstall();
+}) }, "Install");
+function installTip() {
+  const step = (...text) => h("li", {}, h("span", {}, text)), glyph = name => h("i", { class: "glyph", html: ICONS[name] });
+  const how = installPrompt ? null
+    : apple ? [step("Tap ", glyph("share"), h("b", {}, "Share"), " in Safari. You may need to tap ", h("b", {}, "•••"), " first."), step("Scroll down and choose ", glyph("add"), h("b", {}, "Add to Home Screen"), "."), step("Tap ", h("b", {}, "Add"), ".")]
+      : [step("Tap ", glyph("dots"), " to open the browser menu."), step("Choose ", h("b", {}, "Install app"), " or ", h("b", {}, "Add to Home screen"), "."), step("Follow the prompts to add it.")];
+  return [h("div", { class: "install-head" }, h("img", { src: "icon-192.png", alt: "", width: 64, height: 64 }), h("h2", {}, "Put it on your home screen")),
+    h("p", {}, solo ? "It opens like any other app, and works without the internet." : "Open the game in one tap. The computer it runs on still has to be switched on."),
+    how && h("ol", { class: "steps" }, how),
+    apple && h("p", { class: "muted" }, solo ? "Do this before you start playing: the home screen version keeps its own games and scores." : "The home screen version signs in separately, so use an account to keep your results together.")];
+}
+function installCard() {
+  return h("section", { class: "card install-card", hidden: !canInstall() }, installTip(),
+    h("div", { class: "row" }, installBtn(), h("button", { class: "btn plain", onclick: () => { saved.set("tip", "0"); homePage(); } }, "Not now")));
+}
+// The browser can make its offer after the page is drawn.
+function showInstall() {
+  document.querySelectorAll(".install-link").forEach(x => { x.hidden = !canInstall(); });
+  const card = $(".install-card");
+  if (card) card.replaceWith(installCard());
+}
+addEventListener("beforeinstallprompt", e => { e.preventDefault(); installPrompt = e; showInstall(); });
+addEventListener("appinstalled", () => { installPrompt = null; showInstall(); toast("Installed. Look for the red locomotive."); });
 
 /* ---------- how to play ---------- */
 const helpButton = (cls = "btn small plain") => h("button", { id: "help", type: "button", class: cls, onclick: () => showOverlay(helpSheet()) }, "How to play");
@@ -255,7 +296,7 @@ function helpSheet() {
     part("The Mexican Train", "This green train belongs to nobody, so everyone can play on it once it opens."),
     part("Doubles", "Play a double and you go again to cover it. If you can't, the next player has to, and nobody can play anywhere else until it's covered."),
     part("Good to know", h("dl", {}, [["Boneyard", "The face-down dominoes left to draw from."], ["Stop", "One round. Each stop has a new engine, usually one lower than the last."], ["Blocked round", "Nobody can move and the boneyard is empty, so everyone scores what they hold."]].map(([t, d]) => [h("dt", {}, t), h("dd", {}, d)])),
-      "The host can change many of these with house rules. In a game, they're listed in the menu."),
+      "House rules can change many of these. In a game, they're listed in the menu."),
     h("div", { class: "foot" }, closeBtn("Got it")));
 }
 
@@ -263,12 +304,14 @@ function topbar(title) {
   return h("nav", { class: "topbar" }, h("b", {}, title),
     h("div", { class: "row" },
       me.guest && h("button", { class: "btn small brass", onclick: () => authPage("register") }, "Save my results"),
+      soloByChoice && h("button", { class: "btn small brass", onclick: () => location.reload() }, "Try the server again"),
       location.hash === "#/stats"
         ? h("button", { class: "btn small plain", onclick: () => go("#/") }, "Back to station")
         : h("button", { class: "btn small plain", onclick: () => go("#/stats") }, "Scores and history"),
       helpButton(),
       h("label", { class: "fancy-toggle" }, "Fancy graphics", fancySwitch("home-fancy", () => route(true))),
-      h("button", { class: "link", onclick: guard(async () => {
+      saved.get("tip") === "0" && installLink(),
+      solo ? h("button", { class: "link", onclick: () => authPage() }, "Change name") : h("button", { class: "link", onclick: guard(async () => {
         const out = async () => { await api("logout", {}); signedOut(); };
         if (!me.guest) return out();
         ask("Sign out?", "You're a guest. Signing out loses access to your games and results.", "Sign out", out);
@@ -296,7 +339,7 @@ function gameTickets(games) {
   return games.map(g => h("div", { class: "running" },
     h("button", { id: "game-" + g.code + (g.screen ? "-tv" : ""), class: "ticket", onclick: () => go((g.screen ? "#/s/" : "#/g/") + g.code) },
       h("span", { class: "grow" }, h("b", {}, g.yourTurn ? "Your turn! " : g.screen ? "Big screen: " : "", where(g)), h("br"), h("span", { class: "muted" }, g.players.join(", ") || "Nobody aboard yet")),
-      h("span", { class: "stub" }, g.code, h("small", {}, enter(g) + " ›"))),
+      h("span", { class: "stub" }, !solo && g.code, h("small", {}, enter(g) + " ›"))),
     g.canEnd && h("button", { class: "btn small plain", "aria-label": "End game " + g.code, onclick: () => askEnd(g.code, g.status === "lobby", () => { toast("Game ended"); homePage(); }) }, "End game")));
 }
 // Keep the tickets up to date while the station is on screen, without touching a half-typed code.
@@ -324,16 +367,17 @@ async function homePage() {
     h("section", { id: "running", "aria-label": "Your games" }, gameTickets(games)),
     h("div", { class: "cols" },
       h("section", { class: "card" }, h("h2", {}, "Start a game"),
-        h("p", {}, "You'll get a code to share, choose the house rules, and can fill empty seats with computer players."),
+        h("p", {}, solo ? "Choose the house rules and how many computer players to take on." : "You'll get a code to share, choose the house rules, and can fill empty seats with computer players."),
         h("button", { class: "btn", onclick: guard(() => newGame(false)) }, "New game"),
-        h("h3", { style: "margin-top:16px" }, "Playing in one room?"),
+        !solo && [h("h3", { style: "margin-top:16px" }, "Playing in one room?"),
         h("p", {}, "Put the trains on this TV or computer. Everyone joins from a phone, which shows only their own dominoes."),
-        h("button", { class: "btn brass", onclick: guard(() => newGame(true)) }, "Big Screen game")),
-      h("form", { class: "card", onsubmit: guard(async () => {
+        h("button", { class: "btn brass", onclick: guard(() => newGame(true)) }, "Big Screen game")]),
+      solo ? h("section", { class: "card" }, h("h2", {}, "Playing with friends?"), h("p", {}, "Games with other people run on a computer at home. Scan the code on its screen, or open its address in your browser.")) : h("form", { class: "card", onsubmit: guard(async () => {
         const c = code.value.trim().toUpperCase();
         await api("games/" + c, { type: "join", color: usualColor() }).catch(e => { if (e.status !== 400 || !games.some(g => g.code === c)) throw e; });
         go("#/g/" + c);
-      }) }, h("h2", {}, "Join a game"), h("label", { class: "field" }, "Invite code", code), h("button", { class: "btn brass" }, "Join")))));
+      }) }, h("h2", {}, "Join a game"), h("label", { class: "field" }, "Invite code", code), h("button", { class: "btn brass" }, "Join")),
+      saved.get("tip") !== "0" && installCard())));
 }
 
 async function statsPage(people = false) {
@@ -342,8 +386,8 @@ async function statsPage(people = false) {
   if (location.hash !== "#/stats") return;
   const n = v => v.toFixed(1);
   show(h("main", { class: "page" }, topbar("Scores and history"),
-    h("section", { class: "card", style: "margin-bottom:18px" }, h("h2", {}, "Overall standings"),
-      h("div", { class: "rule" }, h("label", { for: "people" }, "Only count games between people", h("small", {}, "Leaves out games played only against the computer")),
+    h("section", { class: "card", style: "margin-bottom:18px" }, h("h2", {}, solo ? "Your record" : "Overall standings"),
+      !solo && h("div", { class: "rule" }, h("label", { for: "people" }, "Only count games between people", h("small", {}, "Leaves out games played only against the computer")),
         h("input", { id: "people", class: "switch", type: "checkbox", checked: people, onchange: e => statsPage(e.target.checked) })),
       s.leaderboard.length ? h("div", { class: "scroll" }, h("table", {},
         h("tr", {}, ["Player", "Games", "Won", "Win %", "Rounds won", "Points per round", "Best game"].map(t => h("th", { scope: "col" }, t))),
@@ -444,6 +488,7 @@ async function patiently(send, signal) {
 }
 // The address in invites can change while the lobby is open, for example when the PC joins the Wi-Fi.
 async function refreshInfo(redraw) {
+  if (solo) return;
   const was = info.inviteBase;
   try { info = await api("info"); } catch { return; }
   if (redraw && was !== info.inviteBase && G && G.status === "lobby") renderLobby();
@@ -536,10 +581,10 @@ function renderLobby() {
   const message = `Join my Mexican Train game! Code ${G.code}: ${url}`;
   const offline = /\/\/127\./.test(url), waitingFor = G.players[G.host], missing = waitingFor && !waitingFor.online;
   const page = h("main", { class: "page" },
-    h("nav", { class: "topbar" }, h("b", {}, bigScreen ? "Scan the code to climb aboard" : "Now boarding"),
+    h("nav", { class: "topbar" }, h("b", {}, bigScreen ? "Scan the code to climb aboard" : solo ? "Getting up steam" : "Now boarding"),
       bigScreen ? h("div", { class: "row" }, h("button", { class: "btn small plain", onclick: () => go("#/") }, "Back to station"), host && h("button", { class: "btn small plain", onclick: () => askEnd(G.code, true, () => { toast("Game ended"); go("#/"); }) }, "End game"))
-        : h("div", { class: "row" }, helpButton(), h("button", { class: "btn small plain", onclick: guard(async () => { await act("leave"); go("#/"); }) }, "Leave"))),
-    !pocket && h("section", { class: "ticket invite" + (bigScreen ? " poster-size" : "") },
+        : h("div", { class: "row" }, helpButton(), h("button", { class: "btn small plain", onclick: guard(async () => { await act("leave"); go("#/"); }) }, solo ? "Cancel" : "Leave"))),
+    !pocket && !solo && h("section", { class: "ticket invite" + (bigScreen ? " poster-size" : "") },
       h("div", { class: "grow", style: "min-width:220px" }, h("div", { class: "muted" }, "Invite code"), h("div", { class: "bigcode" }, G.code),
         offline ? h("p", { class: "url" }, "This PC isn't on a network yet, so other devices can't join. Connect it to the Wi-Fi.") : h("p", { class: "url" }, url),
         h("div", { class: "row" },
@@ -663,6 +708,9 @@ function trackRow(i) {
 }
 
 const ICONS = {
+  share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 15V3M8 6.500 12 2.500l4 4M8 10H5v11h14V10h-3"/></svg>',
+  add: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3.500" y="3.500" width="17" height="17" rx="4"/><path d="M12 8v8M8 12h8"/></svg>',
+  dots: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>',
   full: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>',
   scores: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16v16H4zM4 9h16M10 9v11"/></svg>',
   menu: '<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path d="M3 6h18M3 12h18M3 18h18"/></svg>',
@@ -1014,7 +1062,7 @@ const scoresSheet = () => sheet(h("h2", {}, "Timetable"), h("p", { class: "muted
 const logSheet = () => sheet(h("h2", {}, "Recent moves"), h("ol", { class: "log", reversed: true }, G.log.slice().reverse().map(t => h("li", {}, t))), h("div", { class: "foot" }, closeBtn()));
 function menuSheet() {
   const toggle = (id, label, on, set) => h("div", { class: "rule" }, h("label", { for: id }, label), h("input", { id, type: "checkbox", class: "switch", checked: on, onchange: e => set(e.target.checked) }));
-  return sheet(h("h2", {}, "Game " + G.code),
+  return sheet(h("h2", {}, solo ? "Your game" : "Game " + G.code),
     h("div", { class: "rule" }, h("label", { for: "opt-fancy" }, "Fancy graphics", h("small", {}, "Turn off for the simple look, or if this device feels slow")), fancySwitch("opt-fancy", renderTable)),
     toggle("opt-num", "Show numbers instead of dots", numbers, v => { numbers = v; saved.set("numbers", v ? "1" : "0"); renderTable(); }),
     toggle("opt-snd", "Sounds", !muted, v => { muted = !v; saved.set("muted", v ? "0" : "1"); if (v) whistle(); }),
@@ -1024,7 +1072,7 @@ function menuSheet() {
     h("div", { class: "foot many" },
       helpButton("btn plain"),
       h("button", { class: "btn plain", onclick: () => go("#/") }, "Back to station"),
-      G.status !== "finished" && !bigScreen && h("button", { class: "btn plain", onclick: () => ask("Leave the game?", "The computer will play for you until you come back.", "Leave game", async () => {
+      G.status !== "finished" && !bigScreen && !solo && h("button", { class: "btn plain", onclick: () => ask("Leave the game?", "The computer will play for you until you come back.", "Leave game", async () => {
         polling.abort(); await act("leave"); go("#/");
       }, "Keep playing") }, "Leave game"),
       G.canEnd && h("button", { id: "end-game", class: "btn", onclick: () => askEnd(G.code, false, () => { toast("Game ended"); go("#/"); }) }, "End game"),
@@ -1056,13 +1104,31 @@ function roundSheet() {
 setFancy(fancy);
 addEventListener("hashchange", () => route());
 addEventListener("resize", () => { if (G && G.status !== "lobby") renderTable(); });
+// Keep a copy of the page on this device. Browsers only allow it over https or on the PC itself.
+if (navigator.serviceWorker && isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => { });
+let soloByChoice = false;
+function playSolo(chosen) {
+  solo = true;
+  soloByChoice = Boolean(chosen);
+  Solo.load();
+  me = Solo.user();
+  route();
+}
+const isServer = r => r.app === "mexican-train";
 (async () => {
+  if (saved.get("static") === "1") {                     // published without a server: start at once, even offline
+    api("info").then(r => { if (isServer(r)) { saved.set("static", null); location.reload(); } }).catch(() => { });
+    return playSolo();
+  }
   try {
-    info = await api("info");
+    info = await api("info").catch(e => { if (e.status === 404) return {}; throw e; });
+    if (!isServer(info)) { saved.set("static", "1"); return playSolo(); }
     if (token) me = (await api("me")).user;
   } catch (e) {
     if (e.status === 401) { token = null; saved.set("token", null); } else {
-      show(h("main", { class: "page" }, poster(), h("p", {}, "Can't reach the game server. "), h("button", { class: "btn", onclick: () => location.reload() }, "Try again")));
+      show(h("main", { class: "page" }, poster(), h("section", { class: "card", style: "max-width:460px;margin:auto" }, h("h2", {}, "Can't reach the game server"),
+        h("p", {}, "Check that the computer it runs on is switched on, and that you're on the same network. Meanwhile, you can play against the computer on this device."),
+        h("div", { class: "row" }, h("button", { class: "btn", onclick: () => location.reload() }, "Try again"), h("button", { class: "btn brass", onclick: () => playSolo(true) }, "Play here")))));
       return;
     }
   }

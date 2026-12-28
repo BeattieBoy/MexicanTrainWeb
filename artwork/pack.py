@@ -97,3 +97,11 @@ for k in range(46):
     a_ = a_ * (1 - cover) + cover
 rgb_ = rgb_ / np.maximum(a_, 1e-3)[..., None]
 save("smoke", np.concatenate([np.clip(rgb_, 0, 1), (np.clip(a_ * 1.1, 0, 1) * np.clip((1 - np.hypot(xx, yy)) * 5, 0, 1))[..., None]], -1), 82)
+
+# App icons: the engine from the title scene. Phones round the corners themselves, and may crop
+# the maskable one to a circle, so it shows more of the surroundings.
+scene = Image.fromarray((load("hero")[..., :3] * 255).round().astype("uint8"))
+for name, box, size in (("icon-180", (475, 350, 1035, 910), 180), ("icon-192", (475, 350, 1035, 910), 192),
+                        ("icon-512", (475, 350, 1035, 910), 512), ("icon-maskable", (390, 205, 1105, 920), 512)):
+    small = scene.crop(box).resize((size, size), Image.LANCZOS)
+    small.quantize(256, dither=Image.Dither.FLOYDSTEINBERG).save(os.path.join(sys.argv[2], name + ".png"), optimize=True)

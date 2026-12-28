@@ -26,7 +26,7 @@ from game import DEFAULT_RULES, Game, RuleError, bot_step
 HERE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(HERE, "web")
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-         ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml",
+         ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
          ".webmanifest": "application/manifest+json", ".webp": "image/webp", ".woff2": "font/woff2"}
 CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"     # no 0/O, 1/I/L
 BOT_NAMES = ["Casey Jones", "Boxcar Betty", "Steamy Pete", "Caboose Lou", "Diesel Dot",

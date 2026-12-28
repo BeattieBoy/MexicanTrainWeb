@@ -202,6 +202,17 @@ td .left{margin-left:auto}
 .ghost{position:fixed;z-index:50;pointer-events:none;transform:translate(-50%,-70%) rotate(4deg);filter:drop-shadow(0 8px 8px #0008)}
 .ghost .tile{width:var(--h);height:calc(var(--h)*2)}
 
+/* ---- install tip ---- */
+[hidden]{display:none!important}
+.install-head{display:flex;gap:14px;align-items:center;margin-bottom:10px}
+.install-head img{border-radius:14px;box-shadow:0 2px 6px #0006;flex:none}
+.card .install-head h2,.sheet .install-head h2{margin:0}
+.steps{margin:0 0 12px;padding:0;list-style:none;counter-reset:step}
+.steps li{display:flex;gap:10px;align-items:baseline;padding:5px 0;counter-increment:step}
+.steps li::before{content:counter(step);flex:none;width:26px;height:26px;border-radius:50%;background:var(--red);color:#fff;font:700 15px/26px var(--text);text-align:center}
+.glyph{display:inline-block;width:20px;height:20px;margin:0 4px 0 1px;vertical-align:-4px;color:#8d1d13}
+.glyph svg{display:block}
+
 /* ---- dialogs ---- */
 .veil{position:fixed;inset:0;z-index:20;background:#08151399;display:grid;place-items:center;padding:12px}
 .sheet{background:var(--paper);color:var(--ink);border-radius:10px;width:min(760px,100%);max-height:92vh;max-height:92dvh;overflow:auto;padding:20px}
