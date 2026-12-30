@@ -39,6 +39,7 @@ const Solo = (() => {
   function changed(game) {
     if (game.status === "finished" && !game.recorded) {
       game.recorded = true;
+      history = read("history") || history;              // another tab may have added to it
       const won = game.winners();
       history.unshift({ at: now(), maxPip: game.rules.maxPip, players: game.players.map((p, i) => ({ name: p.name, scores: p.scores, total: game.total(p), roundsWon: p.roundsWon, won: won.includes(i), you: p.id === ME })) });
       history = history.slice(0, KEEP_HISTORY);
@@ -62,6 +63,23 @@ const Solo = (() => {
     changed(game);
     return game;
   }
+  // The same games may be open in another tab. The latest move wins, and both show it.
+  addEventListener("storage", e => {
+    const code = (e.key || "").startsWith(PREFIX + "game.") && e.key.slice(PREFIX.length + 5), mine = games.get(code);
+    if (!code) return;
+    const data = read("game." + code);
+    if (!data) games.delete(code);
+    else if (!mine || data.updated >= mine.updated) games.set(code, Object.assign(Game.from(data), { version: Math.max(data.version, mine ? mine.version : 0) + 1 }));
+    for (const check of [...waiting]) check();
+  });
+  // A reload must not hand back the time already used.
+  addEventListener("pagehide", () => {
+    for (const code of new Set([...waiting].map(w => w.code))) {
+      const game = games.get(code);
+      if (game && game.status === "playing" && game.rules.clock !== "none") { wake(); game.runClock(); write("game." + code, game); }
+    }
+  });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) for (const check of [...waiting]) check(true); });
   function remove(code) {
     games.delete(code);
     write("game." + code, null);
@@ -104,8 +122,8 @@ const Solo = (() => {
   function tick() {
     if (document.hidden || !waiting.size) return;
     wake();
-    for (const game of new Set([...waiting].map(w => w.game))) {
-      if (game.status !== "playing") continue;
+    for (const game of new Set([...waiting].map(w => games.get(w.code)))) {
+      if (!game || game.status !== "playing") continue;
       if (game.me.bot) {
         if (now() - game.turn_at < BOT_DELAY) continue;
         botStep(game);
@@ -122,17 +140,18 @@ const Solo = (() => {
 
   // Answers when the game has moved on from `version`, like the server's long poll.
   const poll = (code, version, signal) => new Promise((resolve, reject) => {
-    const game = get(code);
+    code = get(code).code;
     const finish = (settle, value) => { waiting.delete(check); clearTimeout(timer); settle(value); };
-    const check = () => {
+    const check = now => {
+      const game = games.get(code);
       if (signal && signal.aborted) finish(reject, new Error("Stopped"));
-      else if (!games.has(game.code)) finish(reject, Object.assign(new Error("That game has ended"), { status: 404 }));
-      else if (game.version !== version) { wake(); finish(resolve, game.view(ME)); }
+      else if (!game) finish(reject, Object.assign(new Error("That game has ended"), { status: 404 }));
+      else if (now === true || game.version !== version) { wake(); finish(resolve, game.view(ME)); }
     };
-    check.game = game;
-    const timer = setTimeout(() => finish(resolve, game.view(ME)), 10000);
+    check.code = code;
+    const timer = setTimeout(check, 10000, true);
     waiting.add(check);
-    if (signal) signal.addEventListener("abort", check, { once: true });
+    if (signal) signal.addEventListener("abort", () => check(), { once: true });
     check();
   });
 

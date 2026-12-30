@@ -370,7 +370,7 @@ class App:
                         self.add_bot(fresh)
                 game.next_code = fresh.code
                 game.touch()
-            elif pi >= 0:
+            elif pi >= 0 and self.games[game.next_code].index(uid) < 0:
                 self.games[game.next_code].add_player(uid, user["name"], color=game.players[pi]["color"])
                 self.changed(self.games[game.next_code])
             self.changed(game)
@@ -435,7 +435,10 @@ class App:
             if not screen and game.index(uid) < 0:
                 raise Problem(410, "You were removed from this game")
             self.wake()
-            return game.view(uid, self.online.get(game.code, ()), screen)
+            view = game.view(uid, self.online.get(game.code, ()), screen)
+            if game.next_code not in self.games:    # that rematch has been closed
+                view["nextCode"] = None
+            return view
 
     # -- the clock --
     def wake(self):

@@ -133,7 +133,9 @@
 .fsignal.stop{background-image:url(fx-stop.webp)!important}
 .fsignal.clear{background-image:url(fx-clear.webp)!important}
 .fancy .need{background:none;position:relative;align-items:flex-end;padding:0 0 calc(var(--u)*.620) calc(var(--u)*.180)}
-.fancy .need span{min-width:calc(var(--u)*.9);text-align:center;font:700 calc(var(--u)*.580)/1 var(--sign);padding:calc(var(--u)*.130) calc(var(--u)*.1);color:#4a2807;border:0;border-radius:50%/42%;background:radial-gradient(circle at 35% 25%,#fff0b8,#e2ab45 55%,#a66f1c);box-shadow:0 0 0 2px #6d430f,0 4px 6px #0007,inset 0 1px 1px #fffb;text-shadow:0 1px 0 #fff8}
+.fancy .need span{min-width:calc(var(--u)*.9);text-align:center;font:700 calc(var(--u)*.580)/1 var(--sign);padding:calc(var(--u)*.130) calc(var(--u)*.1);color:#fff;border:0;border-radius:50%/42%;background:radial-gradient(circle at 35% 25%,#f0705f,#c42a1e 55%,#8d1710);box-shadow:0 0 0 2px #fff3d6,0 0 0 3.5px #4d0d08,0 4px 6px #0007,inset 0 1px 1px #fff8;text-shadow:0 1px 2px #0009}
+/* Red while only the owner may play there, green once it is open to everyone */
+.fancy .need.open span{background:radial-gradient(circle at 35% 25%,#4fc47f,#187a43 55%,#0d5229);box-shadow:0 0 0 2px #fff3d6,0 0 0 3.5px #06301a,0 4px 6px #0007,inset 0 1px 1px #fff8}
 .fancy .need button{min-width:calc(var(--u)*1.9);height:calc(var(--u)*1);min-height:0;margin-bottom:calc(var(--u)*.1);border:3px solid #d9ffe6;border-radius:9px;background:#24c46b55;font:700 calc(var(--u)*.520)/1 var(--sign);letter-spacing:.06em;text-transform:uppercase;text-shadow:0 1px 3px #000;box-shadow:0 0 18px #6dffab,inset 0 0 14px #6dffab99}
 /* Sidings for forked trains: every row is 2.75 units, so the rendered curve always meets the track */
 .fancy .fork{position:relative;border:0;border-radius:0;gap:0}
@@ -219,6 +221,10 @@
 .fancy .own{--u:46px;font:600 18px/1 var(--sign);letter-spacing:.03em;color:#ffe6b8;text-shadow:0 1px 3px #000}
 .fancy .own .plate,.fancy .own .need{padding:0}
 @media (max-height:480px) and (orientation:landscape){.fancy .own{--u:38px}}
+/* These two keep their size (see fitNumbers), so they take no height from the row: one grows up, the other down */
+.fancy .screen .need{height:0}
+.fancy .screen .need span{font-size:var(--num);padding:.2em .18em;min-width:1.5em}
+.fancy .screen .plate .count{align-self:flex-start;margin-bottom:-3em;font-size:var(--count)}
 .fancy .choice{font-family:var(--sign);font-size:21px;letter-spacing:.04em;text-transform:uppercase}
 .fancy .choice small{font-family:var(--sign);letter-spacing:.02em;text-transform:none;font-size:15px}
 .fancy .choices p{color:#ffe6b8;font-size:17px;text-shadow:0 1px 3px #000}

@@ -23,9 +23,9 @@ const saved = {
 };
 
 let token = saved.get("token"), me = null, info = {};
-let numbers = saved.get("numbers") === "1", muted = saved.get("muted") === "1";
+let numbers = saved.get("numbers") === "1", muted = saved.get("muted") === "1", buzzes = saved.get("buzz") !== "0";
 let G = null, order = [], selected = null, polling = null, overlay = null, clockEnd = 0, seenRound = "", yardScroll = {};
-let toastTimer, toastAt = 0;
+let toastTimer, toastAt = 0, aboutTile = false;
 
 // A message just below whatever bar is at the top, so it never covers whose turn it is.
 function toast(text, stay) {
@@ -33,20 +33,25 @@ function toast(text, stay) {
   t.style.top = (bar ? bar.getBoundingClientRect().bottom : 0) + 12 + "px";
   t.textContent = text;
   t.classList.add("show");
-  toastAt = Date.now();
+  toastAt = Date.now(); aboutTile = false;
   clearTimeout(toastTimer);
   if (!stay) toastTimer = setTimeout(hideToast, Math.max(3200, text.length * 65));
 }
-const hideToast = () => $("#toast").classList.remove("show");
+const hideToast = () => { aboutTile = false; $("#toast").classList.remove("show"); };
 
+// A nudge when it's your turn, stronger when you're probably watching the big screen. iPhones have no such thing.
+const canBuzz = Boolean(navigator.vibrate) && matchMedia("(pointer: coarse)").matches;
+const buzz = () => { if (canBuzz && buzzes && !bigScreen) navigator.vibrate(G && G.big ? [300, 120, 300] : 150); };
 let solo = false;                                        // no server: games against the computer on this device
 async function api(path, body, signal) {
   if (solo) return Solo.api(path, body, signal);
   const headers = {};
   if (token) headers.Authorization = "Bearer " + token;
+  let timer;
+  if (!signal) { const late = new AbortController(); signal = late.signal; timer = setTimeout(() => late.abort(), 15000); }
   const res = await fetch("api/" + path, {
     method: body ? "POST" : "GET", headers, signal, body: body ? JSON.stringify(body) : undefined,
-  });
+  }).finally(() => clearTimeout(timer));
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(data.error || "The server had a problem"), { status: res.status });
   return data;
@@ -86,14 +91,37 @@ function tone(freqs, length, type, volume, delay = 0) {
 const whistle = long => { tone([466, 554, 698], .22, "triangle", .07); tone([466, 554, 698], long ? 1.1 : .4, "triangle", .07, .32); };
 const clunk = () => { tone([150, 95], .09, "square", .05); tone([110], .08, "square", .04, .1); };
 
+/* ---------- a steady hand ---------- */
+// Every update redraws the page, which would swallow a click between press and release, or stop a scroll.
+// So updates wait until the finger or mouse button is up and any scrolling has settled, but not for long.
+const press = { ids: new Set(), at: 0, fresh: false, scrolled: 0, flung: 0, touch: false, swiped: false };
+addEventListener("pointerdown", e => { press.at = Date.now(); press.ids.add(e.pointerId); press.fresh = true; press.touch = false; }, true);
+for (const type of ["pointerup", "pointercancel"]) addEventListener(type, e => press.ids.delete(e.pointerId), true);
+// Scrolling by touch cancels the pointer, so follow the finger itself as well.
+// The end is listened for on what was touched, because it may have been redrawn away by then.
+const fingerUp = e => { if (!e.touches.length) { press.touch = false; if (press.swiped) press.flung = Date.now(); } };
+addEventListener("touchstart", e => {
+  press.touch = true; press.swiped = false;
+  for (const type of ["touchend", "touchcancel"]) e.target.addEventListener(type, fingerUp, { once: true, passive: true });
+}, { capture: true, passive: true });
+addEventListener("touchmove", () => { press.swiped = true; }, { capture: true, passive: true });
+addEventListener("scroll", () => { press.scrolled = Date.now(); }, { capture: true, passive: true });
+const pressing = () => (press.ids.size > 0 || press.touch || Date.now() - press.flung < 1500 && Date.now() - press.scrolled < 120) && Date.now() - press.at < 6000;
+async function steady() { while (pressing()) await new Promise(r => setTimeout(r, 40)); }
+
 /* ---------- navigation ---------- */
 const go = hash => { if (location.hash === hash) route(); else location.hash = hash; };
+const goHome = () => { if (location.hash === "#/") route(); else location.replace("#/"); };        // from a game that is gone, so Back doesn't return to it
 const screenCode = () => (location.hash.match(/^#\/s\/([A-Za-z0-9]{5})$/) || [])[1];
 const inviteCode = () => (location.hash.match(/^#\/g\/([A-Za-z0-9]{5})$/) || [])[1];
 
+let restScroll = () => { };                              // the hand stays where it was scrolled to
 function show(...nodes) {
   const was = document.activeElement, focus = was && was.id, keyboard = was && was.closest(".table") && was.matches(":focus-visible");
+  const kept = [".platform", ".hand"].map(q => [q, $(q) ? $(q).scrollTop : 0]);
   $("#app").replaceChildren(...nodes);
+  restScroll = () => kept.forEach(([q, top]) => { if (top && $(q)) $(q).scrollTop = top; });
+  restScroll();
   // If the focused tile or button is gone, someone playing by keyboard carries on from their hand.
   const again = focus && document.getElementById(focus) || keyboard && $(".hand button");
   if (again) again.focus({ preventScroll: true });
@@ -118,10 +146,12 @@ function showOverlay(node) {
   } else if (old) {
     const back = opener && document.getElementById(opener);
     if (back) back.focus({ preventScroll: true });
+    if (resultsDue) setTimeout(showResults, 250, resultsDue);
   }
 }
+let veiled = null;                                       // where the press began: dragging out of a dialog must not close it
 function sheet(...kids) {
-  return h("div", { class: "veil", onclick: e => { if (e.target.classList.contains("veil")) showOverlay(null); } },
+  return h("div", { class: "veil", onpointerdown: e => { veiled = e.target; }, onclick: e => { if (e.target === veiled && veiled.classList.contains("veil")) showOverlay(null); } },
     h("div", { class: "sheet", role: "dialog", "aria-modal": "true" }, ...kids));
 }
 // Ask before doing something that matters, on a proper sign rather than a browser pop-up.
@@ -148,7 +178,7 @@ function route(keepPlace) {
     toast("That invite link is incomplete. Ask for the 5-letter code.");
     history.replaceState(null, "", "#/");
   }
-  polling = null; G = null; order = []; selected = null; yardScroll = {}; seenRound = ""; allTrains = false;
+  polling = null; G = null; order = []; selected = null; yardScroll = {}; seenRound = resultsDue = resultsSeen = ""; allTrains = false;
   document.title = "Mexican Train";
   showOverlay(null);
   bigScreen = Boolean(me && screenCode());
@@ -159,7 +189,11 @@ function route(keepPlace) {
   if (location.hash === "#/stats") return statsPage();
   homePage();
 }
-function signedOut() { token = me = null; saved.set("token", null); route(); }
+function signedOut() {
+  const other = saved.get("token");
+  if (other && other !== token) return location.reload();        // signed in again in another tab: carry on as them
+  token = me = null; saved.set("token", null); route();
+}
 
 /* ---------- train colors ---------- */
 const colorOf = i => TRAIN_COLORS[G.players[i].color];
@@ -215,7 +249,7 @@ function authPage(mode = "guest", typed) {
       me = r.user;
       route();
     }) },
-      code && h("p", {}, h("b", {}, "You're invited to game " + code.toUpperCase() + ".")),
+      code && !solo && h("p", {}, h("b", {}, "You're invited to game " + code.toUpperCase() + ".")),
       !solo && h("div", { class: "tabs", role: "tablist" }, tabs.map(([id, label]) =>
         h("button", { id: "tab-" + id, type: "button", role: "tab", "aria-selected": String(id === mode), onclick: () => authPage(id, name.value) }, label))),
       h("p", { class: "muted" }, text),
@@ -224,7 +258,7 @@ function authPage(mode = "guest", typed) {
       wrong,
       h("div", { class: "row" },
         h("button", { class: "btn" }, { guest: solo && me ? "Change name" : "Climb aboard", register: "Create account", login: "Sign in" }[mode]),
-        upgrade ? h("button", { type: "button", class: "link", onclick: route }, "Not now") : cover))));
+        upgrade || solo && me ? h("button", { type: "button", class: "link", onclick: route }, solo ? "Cancel" : "Not now") : cover))));
 }
 
 /* ---------- full screen on a phone or tablet held sideways ---------- */
@@ -295,12 +329,12 @@ function helpSheet() {
   const part = (title, ...text) => [h("h3", {}, title), ...text.map(t => typeof t === "string" ? h("p", {}, t) : t)];
   return sheet(h("h2", {}, "How to play"),
     h("p", {}, "Empty your hand by adding dominoes to trains. When someone runs out, everyone else scores the dots they still hold. After the last round, the lowest total wins."),
-    part("Building a train", "Every train starts from the engine, a double that changes each round. Each domino must match the number at the end of the train. That number is on the gold badge.",
+    part("Building a train", "Every train starts from the engine, a double that changes each round. Each domino must match the number at the end of the train. That number is on the round badge.",
       line([12, 5], [5, 9], [9, 2])),
     part("Your turn", "Play one domino on your own train, on the Mexican Train, or on anyone's train that is open.",
       "Tap a domino, then tap where it goes, or drag it there. If nothing fits, draw one from the boneyard. If that doesn't fit either, your turn ends and your train opens to everyone.",
       "To tidy your hand, drag dominoes into any order, and double-tap one to flip it."),
-    part("Open and closed trains", "A green signal means a train is open to everyone. A red one means only its owner can play there. Playing on your own train closes it again."),
+    part("Open and closed trains", "A green signal and number mean a train is open to everyone. Red means only its owner can play there. Playing on your own train closes it again."),
     part("The Mexican Train", "This green train belongs to nobody, so everyone can play on it once it opens."),
     part("Doubles", "Play a double and you go again to cover it. If you can't, the next player has to, and nobody can play anywhere else until it's covered."),
     part("Good to know", h("dl", {}, [["Boneyard", "The face-down dominoes left to draw from."], ["Stop", "One round. Each stop has a new engine, usually one lower than the last."], ["Blocked round", "Nobody can move and the boneyard is empty, so everyone scores what they hold."]].map(([t, d]) => [h("dt", {}, t), h("dd", {}, d)])),
@@ -355,7 +389,7 @@ async function refreshHome() {
   let games;
   try { games = (await api("me")).games; } catch (e) { return; }
   const box = $("#running"), key = listKey(games);
-  if (!box || overlay || key === homeGames) return;
+  if (!box || overlay || key === homeGames || pressing()) return;
   homeGames = key;
   const focus = box.contains(document.activeElement) && document.activeElement.id;
   box.replaceChildren(...gameTickets(games));
@@ -390,7 +424,7 @@ async function homePage() {
 
 async function statsPage(people = false) {
   let s;
-  try { s = await api("stats" + (people ? "?people=1" : "")); } catch (e) { return e.status === 401 ? signedOut() : toast(e.message); }
+  try { s = await api("stats" + (people ? "?people=1" : "")); } catch (e) { return e.status === 401 ? signedOut() : toast(e.status ? e.message : "Can't reach the server"); }
   if (location.hash !== "#/stats") return;
   const n = v => v.toFixed(1);
   show(h("main", { class: "page" }, topbar("Scores and history"),
@@ -439,13 +473,18 @@ const RULES = [
   ["turnSeconds", "Time per turn", "When it runs out, the computer finishes that turn", [[15, "15 seconds"], [30, "30 seconds"], [60, "1 minute"], [90, "90 seconds"], [120, "2 minutes"]], r => r.clock === "turn"],
   ["gameMinutes", "Time per player", "Runs only on your turns, across all rounds. Once it's gone you get 10 seconds a turn", [[3, "3 minutes"], [5, "5 minutes"], [10, "10 minutes"], [15, "15 minutes"], [20, "20 minutes"], [30, "30 minutes"], [45, "45 minutes"]], r => r.clock === "game"],
 ];
+let ruleChanges = Promise.resolve();
 function rulesForm(rules, edit) {
-  const change = (key, value) => guard(async () => {
-    const next = { ...rules, [key]: value };
-    try { await act("rules", { rules: next }); saved.set("rules", JSON.stringify(next)); } catch (e) { renderLobby(); throw e; }
-  })();
+  const change = (key, value) => {                       // one after another, each building on the last
+    ruleChanges = ruleChanges.then(async () => {
+      if (!G || G.status !== "lobby") return;
+      const next = { ...G.rules, [key]: value };
+      try { await act("rules", { rules: next }); saved.set("rules", JSON.stringify(next)); if (G) G.rules = next; } catch (e) { if (G) renderLobby(); toast(e.status ? e.message : "Can't reach the server"); }
+    });
+  };
   return RULES.filter(r => !r[4] || r[4](rules)).map(([key, label, help, options]) => {
-    const id = "rule-" + key;
+    const id = "rule-" + key, most = Math.floor(((rules.maxPip + 1) * (rules.maxPip + 2) / 2 - 1) / Math.max(1, G.players.length));
+    if (key === "handSize" && rules.handSize > most) help = `This set only has enough for ${most} each with ${G.players.length} players`;
     const control = options
       ? edit ? h("select", { id, onchange: e => change(key, options[e.target.selectedIndex][0]) },
         options.map(([v, text]) => h("option", { selected: v === rules[key] }, text)))
@@ -457,6 +496,12 @@ function rulesForm(rules, edit) {
 }
 
 /* ---------- joining and following a game ---------- */
+async function leaveGame() {
+  const code = G.code;
+  polling.abort();                                       // or it would report that we are no longer in the game
+  try { await act("leave"); } catch (e) { enterGame(code); throw e; }
+  goHome();
+}
 async function enterGame(code) {
   const ctl = polling = new AbortController();
   let version = 0, first = true, wait = 1000, lost = false;
@@ -464,13 +509,19 @@ async function enterGame(code) {
     try {
       const state = await patiently(signal => api(`games/${code}?v=${version}${bigScreen ? "&screen=1" : ""}`, null, signal), ctl.signal);
       if (ctl.signal.aborted) return;
+      const ends = state.secondsLeft == null ? 0 : Date.now() + state.secondsLeft * 1000;
       if (lost) { lost = false; toast("Connected again"); }
       wait = 1000;
       const news = state.version !== version;
       if (first || state.status === "lobby") await refreshInfo(!news);
       if (ctl.signal.aborted) return;
+      if (news) {
+        if (!first) await steady();
+        if (ctl.signal.aborted) return;
+        clockEnd = ends;
+        version = state.version; receive(state);
+      } else clockEnd = ends;
       first = false;
-      if (news) { version = state.version; receive(state); }
     } catch (e) {
       if (ctl.signal.aborted) return;
       if (e.status === 409 && first) {                   // arrived by invite link
@@ -478,7 +529,7 @@ async function enterGame(code) {
         try { await api("games/" + code, { type: "join", color: usualColor() }); continue; } catch (e2) { e = e2; }
       }
       if (e.status === 401) return signedOut();
-      if (e.status && e.status < 500) { toast(e.message); return go("#/"); }
+      if (e.status && e.status < 500) { toast(e.message); return goHome(); }
       lost = true;
       toast("Lost the connection. Trying again…", true);
       await new Promise(r => setTimeout(r, wait));
@@ -506,27 +557,30 @@ async function refreshInfo(redraw) {
 function explain(prev, added, wasMine, mine) {
   if (!prev || prev.round !== G.round || G.status !== "playing" || G.you < 0 || mine) return;
   const seen = prev.log.length ? G.log.lastIndexOf(prev.log[prev.log.length - 1]) : -1, lines = G.log.slice(seen + 1), name = G.players[G.you].name;
-  if (wasMine && added.length && lines.some(t => t.startsWith(name + " ran out of time"))) return toast("Time's up, so the computer finished your turn");
+  if (wasMine && lines.some(t => t.startsWith(name + " ran out of time"))) return toast("Time's up, so the computer finished your turn");
   const passed = lines.some(t => t === `${name} can't play and passes.`);
   if (passed && wasMine && added.length === 1) toast(`You drew the ${lo(added[0])}|${hi(added[0])}. It doesn't fit, so your turn is over and your train is open.`);
   else if (passed && !added.length) toast("Nothing fits and the boneyard is empty, so your turn was skipped");
 }
 
 /* The order a player puts their tiles in survives a reload. */
-const orderKey = () => `${G.code} ${G.round}`;
-function saveOrder() { if (order.length) saved.set("order", JSON.stringify([orderKey(), order.map(o => [o.t, o.flip ? 1 : 0, o.run ? 1 : 0])])); }
+const orders = () => { try { return new Map(JSON.parse(saved.get("orders"))); } catch { return new Map(); } };
+function saveOrder() {
+  if (!order.length) return;
+  const all = orders();
+  all.delete(G.code);
+  all.set(G.code, [G.round, order.map(o => [o.t, o.flip ? 1 : 0, o.run ? 1 : 0])]);
+  saved.set("orders", JSON.stringify([...all].slice(-10)));                        // the games played most recently
+}
 function savedOrder() {
-  try {
-    const [key, tiles] = JSON.parse(saved.get("order")) || [];
-    if (key === orderKey()) return tiles.map(([t, flip, run]) => ({ t, flip: !!flip, run: !!run }));
-  } catch { /* nothing saved */ }
-  return [];
+  const [round, tiles] = orders().get(G.code) || [];
+  return round === G.round ? tiles.map(([t, flip, run]) => ({ t, flip: !!flip, run: !!run })) : [];
 }
 
 function receive(next) {
   const prev = G;
   G = next;
-  clockEnd = G.secondsLeft == null ? 0 : Date.now() + G.secondsLeft * 1000;
+  if (G.canPass && !(prev && prev.canPass)) passSince = Date.now();
   // Keep the player's own tile order, adding new tiles at the end.
   const held = new Set(G.hand);
   const fresh = !prev || prev.round !== G.round || prev.status === "lobby";
@@ -545,28 +599,40 @@ function receive(next) {
   const mine = G.turn === G.you && G.status === "playing";
   const wasMine = prev && prev.turn === prev.you && prev.status === "playing";
   if (prev && JSON.stringify(prev.lastPlay) !== JSON.stringify(G.lastPlay) && G.lastPlay && !pocket) clunk();
-  if (mine && !wasMine) { whistle(); if (navigator.vibrate && !muted) navigator.vibrate(120); }
-  if (mine && wasMine && added.length === 1 && !fresh) selected = added[0];      // offer the tile just drawn
+  if (mine && !wasMine) { whistle(); buzz(); }
+  if (mine && wasMine && added.length === 1 && !fresh && spots(added[0]).length) selected = added[0];      // offer the tile just drawn
   document.title = mine ? "● Your turn · Mexican Train" : "Mexican Train";
   const over = G.status !== "playing" && G.roundWinner != null;
+  if (prev && prev.status === "playing" && G.status !== "playing" && $("#overlay .timetable")) showOverlay(null);          // out of date now
   const leaves = over && departure.key !== roundKey();
   if (leaves) departure = { key: roundKey(), at: prev && prev.status === "playing" ? Date.now() : 0, coupled: 0 };
   renderTable();
   if (leaves && departure.at && !pocket && !stillness.matches) {
     showTrack(G.roundWinner);
   }
+  const colors = g => g && g.players.map(p => p.color).join();
+  if (prev && colors(prev) !== colors(G) && $("#overlay .colors")) showOverlay(menuSheet());      // someone took one
   follow(prev);
   explain(prev, added, wasMine, mine);
 
   const key = G.round + G.status;
   if (G.status === "playing") {
-    if (seenRound && seenRound !== key) showOverlay(null);
+    if (seenRound && seenRound !== key && $(".round-sheet")) showOverlay(null);
     seenRound = key;
   } else if (seenRound !== key) {
     seenRound = key;
     const code = G.code;
-    setTimeout(() => { if (G && G.code === code && G.status !== "playing" && G.round + G.status === key) showOverlay(roundSheet()); }, !prev ? 0 : over && !stillness.matches ? timetable(G.trains[G.roundWinner].nodes).end + 300 : 1500);
+    setTimeout(() => showResults(code + key), !prev ? 0 : over && !stillness.matches ? timetable(G.trains[G.roundWinner].nodes).end + 300 : 1500);
   } else if (overlay === true && $(".round-sheet")) showOverlay(roundSheet());
+}
+
+// The results come up by themselves once, after any dialog that is already open.
+let resultsDue = "", resultsSeen = "";
+const resultsKey = () => G && G.status !== "playing" && G.status !== "lobby" ? G.code + G.round + G.status : "";
+function showResults(key) {
+  resultsDue = "";
+  if (key !== resultsKey() || key === resultsSeen) return;
+  if (overlay) resultsDue = key; else showOverlay(roundSheet());
 }
 
 /* ---------- lobby ---------- */
@@ -590,8 +656,8 @@ function renderLobby() {
   const offline = /\/\/127\./.test(url), waitingFor = G.players[G.host], missing = waitingFor && !waitingFor.online;
   const page = h("main", { class: "page" },
     h("nav", { class: "topbar" }, h("b", {}, bigScreen ? "Scan the code to climb aboard" : solo ? "Getting up steam" : "Now boarding"),
-      bigScreen ? h("div", { class: "row" }, h("button", { class: "btn small plain", onclick: () => go("#/") }, "Back to station"), host && h("button", { class: "btn small plain", onclick: () => askEnd(G.code, true, () => { toast("Game ended"); go("#/"); }) }, "End game"))
-        : h("div", { class: "row" }, helpButton(), h("button", { class: "btn small plain", onclick: guard(async () => { await act("leave"); go("#/"); }) }, solo ? "Cancel" : "Leave"))),
+      bigScreen ? h("div", { class: "row" }, h("button", { class: "btn small plain", onclick: () => go("#/") }, "Back to station"), host && h("button", { class: "btn small plain", onclick: () => askEnd(G.code, true, () => { toast("Game ended"); goHome(); }) }, "End game"))
+        : h("div", { class: "row" }, helpButton(), h("button", { class: "btn small plain", onclick: guard(leaveGame) }, solo ? "Cancel" : "Leave"))),
     !pocket && !solo && h("section", { class: "ticket invite" + (bigScreen ? " poster-size" : "") },
       h("div", { class: "grow", style: "min-width:220px" }, h("div", { class: "muted" }, "Invite code"), h("div", { class: "bigcode" }, G.code),
         offline ? h("p", { class: "url" }, "This PC isn't on a network yet, so other devices can't join. Connect it to the Wi-Fi.") : h("p", { class: "url" }, url),
@@ -620,20 +686,28 @@ function renderLobby() {
 /* ---------- table ---------- */
 const trainName = i => i === G.players.length ? "Mexican Train" : i === G.you ? "Your train" : G.players[i].name;
 const spots = t => G.legal.filter(m => m[0] === t);
-const playMove = m => guard(async () => { selected = null; await act("play", { tile: m[0], train: m[1], node: m[2] }); })();
+const playMove = m => guard(async () => { await act("play", { tile: m[0], train: m[1], node: m[2] }); if (selected === m[0]) selected = null; })();
 
 function pickTile(t, keyboard) {
+  if (aboutTile) hideToast();
   if (selected === t) {
     const moves = spots(t);
     if (keyboard && moves.length === 1) return playMove(moves[0]);       // not by tapping: a double-tap flips it
     selected = null;
   } else {
     selected = t;
-    if (G.turn === G.you && G.status === "playing" && !spots(t).length) toast(G.doubles.length ? `The double ${doubleValue()} must be covered first` : "That tile has nowhere to go right now");
+    if (G.turn === G.you && G.status === "playing" && !spots(t).length) toast(G.doubles.length ? `The double ${doubleValue()} must be covered first` : "That tile has nowhere to go right now"), aboutTile = true;
   }
   renderTable();
-  const slot = $(".need button");
-  if (slot && slot.closest(".track")) { slot.closest(".track").scrollIntoView({ block: "nearest" }); slot.scrollIntoView({ block: "nearest", inline: "nearest" }); }
+  if (showSlots()) { clearTimeout(followed.timer); followed.next = false; followed.watch = null; }
+}
+// Bring the Play buttons for the selected tile into view.
+function showSlots() {
+  const first = $(".need button"), row = first && first.closest(".track");
+  if (!row) return false;
+  row.scrollIntoView({ block: "nearest" });
+  [...row.querySelectorAll(".need button")].forEach(b => b.scrollIntoView({ block: "nearest", inline: "nearest" }));
+  return true;
 }
 // Two quick taps in one spot turn the domino end for end. The first has already selected it, so undo that.
 let lastTap = null;
@@ -641,6 +715,7 @@ const tapsAgain = e => lastTap && G && G.hand.includes(lastTap.t) && Date.now() 
 function tapTile(e, t) {
   if (tapsAgain(e)) return flipTile();
   lastTap = { t, at: Date.now(), x: e.clientX, y: e.clientY, before: selected };
+  press.fresh = false;                                   // set again by the next press
   pickTile(t);
 }
 function flipTile() {
@@ -658,7 +733,7 @@ function flipTile() {
 addEventListener("click", e => {
   if (!e.detail || !tapsAgain(e) || e.target.closest("[data-tile]")) return;
   e.stopPropagation(); e.preventDefault();
-  flipTile();
+  if (press.fresh) flipTile();                           // otherwise it is the first tap's own click, landing beside the raised tile
 }, true);
 const doubleValue = () => { const [t, n] = G.doubles[0]; return G.trains[t].nodes[n].out; };
 
@@ -668,8 +743,10 @@ function statusText() {
   if (G.status === "roundEnd") return G.roundWinner == null ? "Round blocked" : `${G.roundWinner === G.you ? "You win" : G.players[G.roundWinner].name + " wins"} the round`;
   if (G.turn !== G.you) return `${who.name} is playing` + (G.doubles.length ? ` · cover the ${doubleValue()}` : "");
   if (G.doubles.length && (G.legal.length || !G.rules.showMoves)) return `Your turn: cover the double ${doubleValue()}`;
+  if (allTrains) return "Your turn: go back to your dominoes";
   if (G.canStop) return "Keep going on your train, or stop here";
   if (selected != null && spots(selected).length) return G.big ? "Now choose a train" : "Now tap where it goes";
+  if (G.canPass) return "Your turn: play or pass";
   if (!G.rules.showMoves) return G.boneyard ? "Your turn: play or draw" : "Your turn";
   if (G.legal.length) return "Your turn: pick a tile";
   return G.canDraw ? "Nothing fits: draw a tile" : "Your turn";
@@ -685,7 +762,7 @@ function trackRow(i) {
 
   const need = (node, value) => {
     const move = moves.find(m => m[2] === node);
-    return h("div", { class: "need on-rail" }, move
+    return h("div", { class: "need on-rail" + (open ? " open" : "") }, move
       ? h("button", { onclick: e => { e.stopPropagation(); playMove(move); }, "aria-label": `Play on ${trainName(i)}` }, "Play")
       : h("span", { title: `Needs a ${value}` }, value));
   };
@@ -730,8 +807,8 @@ function trackRow(i) {
       h("span", { class: "tag" + (!mex && train.open ? " warn" : "") }, leaving ? "departing" : mex ? (open ? "open to all" : "not open yet") : train.open ? "open to all" : "closed"),
       h("span", { class: "grow" }),
       p && (p.count === 1 && G.status === "playing"
-        ? h("span", { class: "crossing" }, h("i"), "1 tile left", h("i"))
-        : h("span", { class: "tag" }, plural(p.count, "tile"))),
+        ? h("span", { class: "crossing count" }, h("i"), "1 tile left", h("i"))
+        : h("span", { class: "tag count" }, plural(p.count, "tile"))),
       p && p.bank != null && h("span", { class: "tag bank" + (p.bank < 30 ? " warn" : ""), "data-bank": i }, "⏱ " + mmss(p.bank)),
       p && p.auto && h("span", { class: "tag" }, "on autopilot"),
       away && (!bigScreen || G.isHost) && h("button", { class: "btn small brass away", onclick: e => { e.stopPropagation(); guard(() => act("autopilot", { seat: i }))(); } }, "Away: let computer play")),
@@ -754,20 +831,21 @@ function handView(size) {
   return h("div", { class: "hand" + (mine ? " turn" : ""), style: `--h:${size}px`, "aria-label": "Your tiles" }, order.map(o =>
     h("button", {
       id: "tile-" + o.t, "data-tile": o.t, "aria-pressed": String(selected === o.t), "aria-label": `${lo(o.t)} ${hi(o.t)}${playable.has(o.t) ? ", playable" : ""}`,
-      class: [selected === o.t && "sel", hints && mine && (playable.has(o.t) ? "ok" : "dud"), o.run && "linked", Date.now() - o.drawn < 2400 && "drawn", Date.now() - o.spun < 300 && "spun"].filter(Boolean).join(" "),
+      class: [selected === o.t && "sel", hints && mine && (playable.has(o.t) ? "ok" : "dud"), o.run && "linked", lifted === o.t && "lift", Date.now() - o.drawn < 2400 && "drawn", Date.now() - o.spun < 300 && "spun"].filter(Boolean).join(" "),
       onclick: e => { if (e.detail === 0) pickTile(o.t, true); },                // keyboard; pointers go through startDrag
       onpointerdown: e => startDrag(e, o),
       style: `--since:${Date.now() - (o.drawn || 0)}ms;--spin:${Date.now() - (o.spun || 0)}ms`,
     }, art(o.flip ? tileArt(hi(o.t), lo(o.t), false, numbers) : tileArt(lo(o.t), hi(o.t), false, numbers)))));
 }
+let passSince = 0;                                       // Pass can appear right where Draw was, under a second tap
 function turnButtons() {
   const mine = G.turn === G.you && G.status === "playing", hints = G.rules.showMoves;
   // Without hints, a missing Draw button would give away that something fits. Offer it; the server checks.
-  const offerDraw = G.canDraw || (!hints && mine && G.boneyard > 0 && !G.canStop);
+  const offerDraw = G.canDraw || (!hints && mine && G.boneyard > 0 && !G.canPass);
   return h("div", { class: "acts" }, G.big && !bigScreen && h("button", { id: "all-trains", class: "btn small plain", onclick: () => showTrains(true) }, "See all trains"),
         G.status !== "playing" && h("button", { class: "btn small", onclick: () => showOverlay(roundSheet()) }, "Show results"),
         offerDraw && h("button", { id: "draw", class: "btn " + (G.legal.length || !hints ? "plain" : ""), onclick: guard(() => act("draw")) }, "Draw"),
-        G.canPass && h("button", { id: "pass", class: "btn brass", onclick: guard(() => act("pass")) }, G.canStop ? "Stop here" : "Pass"),
+        G.canPass && h("button", { id: "pass", class: "btn brass", onclick: guard(async () => { if (Date.now() - passSince > 600) await act("pass"); }) }, G.canStop ? "Stop here" : "Pass"),
         G.rules.autoArrange && h("button", { id: "arrange", class: "btn small plain", onclick: arrange }, "Arrange"));
 }
 
@@ -783,19 +861,26 @@ function fitScreen() {
     const box = rows.map(r => r.getBoundingClientRect());
     return Math.max(...box.map(b => b.bottom)) - Math.min(...box.map(b => b.top)) + s * .5;
   };
+  yard.classList.add("measuring");                       // where cars belong, not where they are mid roll
+  yard.style.setProperty("--num", "calc(var(--s)*.58)");   // choose the size for the trains; fitNumbers() follows
   let best = null;
   for (let cols = 1; cols <= Math.min(3, rows.length); cols++) {
     if (cols > 1 && W / cols < 380) break;
-    let s = 50;
-    for (let n = 0; n < 4; n++) s = Math.min(100, s * H / lay(cols, s));
-    while (s > 10 && lay(cols, s) > H) s *= .97;
+    let s = best ? best.high : 50;
+    for (let n = 0, was = 0; n < 4 && Math.abs(s - was) > s * .01; n++) { was = s; s = Math.min(100, s * H / lay(cols, s)); }
+    for (let tall; s > 10 && (tall = lay(cols, s)) > H;) s *= Math.min(.985, H / tall);
     // Shrink further for long trains, but not to nothing: past that the oldest cars roll off the left.
     const fits = Math.min(...rows.map(r => { const l = r.querySelector(".line"); return l.clientWidth / l.scrollWidth; }));
     const size = Math.floor(s * Math.max(.6, fits)), score = size * Math.min(1, fits / .6) * (cols === screenCols ? 1.15 : 1);
-    if (!best || score > best.score) best = { cols, size, score };
+    if (!best || score > best.score) best = { cols, size, score, high: s };
   }
   screenCols = best.cols;
   lay(best.cols, best.size);
+  // Everything fitted across, so make just enough room for the full-size numbers too.
+  const across = () => Math.min(...rows.map(r => { const l = r.querySelector(".line"); return l.clientWidth / l.scrollWidth; }));
+  if (across() < 1) return;
+  yard.style.setProperty("--num", NUMBER * numberSize() + "px");
+  for (let size = best.size, n = 0, a; n < 4 && (a = across()) < 1; n++) lay(best.cols, size = Math.max(best.size * .85, size * a * .995));
 }
 // The numbers a train can be continued with: usually one, more once it has split.
 function endsOf(i) {
@@ -803,14 +888,68 @@ function endsOf(i) {
   const ends = nodes.filter((n, k) => !kids[k] || !G.rules.noSplits && kids[k] === 1 && dbl(n.tile)).map(n => n.out);
   return nodes.length ? [...new Set(ends)] : [G.engine];
 }
+// The same places as node numbers, from the top track down.
+function endsInOrder(i) {
+  const nodes = G.trains[i].nodes, kids = k => nodes.flatMap((n, j) => n.parent === k ? [j] : []);
+  const walk = k => { const next = kids(k); return !next.length ? [k] : [...next.flatMap(walk), ...(!G.rules.noSplits && next.length === 1 && k >= 0 && dbl(nodes[k].tile) ? [k] : [])]; };
+  return walk(-1);
+}
+const fadeChoices = () => { const c = $(".choices"); if (c) c.classList.toggle("more", c.scrollTop + c.clientHeight < c.scrollHeight - 4); };
+/* The number each train needs and the tile counts keep one size, readable from across the room,
+   however small the trains get. If any would touch something, all of that kind shrink until none do. */
+const numberSize = () => Math.min(innerWidth, innerHeight);
+function fitNumbers() {
+  const yard = $(".yard"), s = parseFloat(yard.style.getPropertyValue("--s")), all = q => [...yard.querySelectorAll(q)];
+  const lines = all(".track:not(.departing) .line"), long = lines.filter(l => l.scrollWidth > l.clientWidth);
+  // Boxes of what is in view, row by row: only things in the same row, or the edges of the next, can meet.
+  const boxes = els => {
+    const views = new Map(lines.map(l => [l, l.getBoundingClientRect()]));
+    return els.map(({ el, line }) => {
+      const r = el.getBoundingClientRect(), v = views.get(line);
+      return { el, l: v ? Math.max(r.left, v.left) : r.left, r: v ? Math.min(r.right, v.right) : r.right, t: r.top, b: r.bottom };
+    }).filter(b => b.r - b.l > 1);
+  };
+  const find = q => all(q).map(el => ({ el, line: el.closest(".line") }));
+  const touch = (a, b) => a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1 && a.el !== b.el;
+  const fit = (name, what, others, share, least) => {
+    const most = Math.max(share * numberSize(), least), inside = find(what), around = find(what + "," + others);
+    let allowed = 0;
+    const fits = size => {
+      yard.style.setProperty(name, size + "px");
+      long.forEach(l => { l.scrollLeft = 1e6; });
+      const near = boxes(around);
+      const hits = boxes(inside).filter(a => near.some(b => touch(a, b))).length;
+      if (size === least) allowed = hits;                // can't be helped, so no reason to shrink the rest
+      return hits <= allowed;
+    };
+    if (fits(most)) return;
+    fits(least);
+    if (allowed && fits(most)) return;
+    let low = least, high = most;                        // close in on the largest size that touches nothing
+    for (let n = 0; n < 5; n++) { const size = (low + high) / 2; if (fits(size)) low = size; else high = size; }
+    yard.style.setProperty(name, low + "px");
+    long.forEach(l => { l.scrollLeft = 1e6; });
+  };
+  fit("--count", ".count", ".plate b, .plate .tag, .plate .btn, .car, .loco, .signal", COUNT, Math.max(11, s * .4));
+  fit("--num", ".track:not(.departing) .need span", ".plate b, .plate .tag, .count, .plate .btn, .car, .loco, .signal", NUMBER, s * .3);
+}
+const NUMBER = .042, COUNT = .024;                       // of the screen's shorter side
 let allTrains = false;                                  // a player's phone in a Big Screen game is showing the trains
 const showTrains = on => { allTrains = on; renderTable(); };
 // A player's phone: their dominoes, the number their own train needs, and which train to play on.
 function renderPocket() {
   const mine = G.turn === G.you && G.status === "playing", moves = mine && selected != null ? spots(selected) : [];
   const now = G.players[G.turn], away = G.status === "playing" && !now.bot && !now.online && !now.auto && G.turn !== G.you;
+  const list = $(".choices"), seen = list && list.dataset.tile === String(selected) ? list.scrollTop : 0;
+  // Room for a button per place anyone could play now, whatever is picked, so that picking never moves the hand.
+  const open = G.trains.flatMap((t, i) => i === G.you || (i === G.players.length ? G.mexicanOpen : t.open) ? endsInOrder(i) : []).length;
+  const twin = m => moves.filter(x => x[1] === m[1] && endOf(x) === endOf(m));
+  const branch = m => {                                  // the same train needs this number in two places
+    const all = endsInOrder(m[1]).filter(k => twin(m).some(x => x[2] === k)), at = all.indexOf(m[2]);
+    return all.length < 2 ? "" : all.length === 2 ? [", upper track", ", lower track"][at] : `, track ${at + 1} from the top`;
+  };
   const endOf = m => m[2] < 0 ? G.engine : G.trains[m[1]].nodes[m[2]].out;
-  show(h("main", { class: "table pocket" },
+  show(h("main", { class: "table pocket" + (moves.length ? " picking" : "") },
     h("header", { class: "head" },
       h("span", { class: "fact" }, h("span", {}, "Stop "), h("b", {}, `${G.round + 1}/${G.rounds}`)),
       h("span", { class: "fact" }, h("span", {}, "Engine "), h("b", {}, G.engine)),
@@ -821,17 +960,20 @@ function renderPocket() {
     h("div", { class: "status" + (mine ? " mine" : ""), role: "status" }, h("span", {}, statusText()), h("span", { class: "clock" })),
     h("footer", { class: "platform" },
       G.status === "playing" && h("div", { class: "own", role: "img", "aria-label": `Your train needs a ${endsOf(G.you).join(" or a ")}`, style: `--c:${colorOf(G.you)}` },
-        h("div", { class: "plate" }, h("b", {}, "Your train")), h("span", {}, "needs"), endsOf(G.you).map(v => h("div", { class: "need" }, h("span", {}, v)))),
-      h("div", { class: "choices" }, moves.length ? moves.map(m => h("button", { class: "choice", "data-train": m[1], style: `--c:${m[1] === G.players.length ? MEXICAN_COLOR : colorOf(m[1])}`, onclick: () => playMove(m) },
-        trainName(m[1]), h("small", {}, `on the ${endOf(m)}`)))
+        h("div", { class: "plate" }, h("b", {}, "Your train")), h("span", {}, "needs"), endsOf(G.you).map(v => h("div", { class: "need" + (G.trains[G.you].open ? " open" : "") }, h("span", {}, v)))),
+      h("div", { class: "choices", "data-tile": selected, style: `--rows:${Math.ceil(open / 2)}`, onscroll: fadeChoices }, moves.length ? moves.map(m => h("button", { class: "choice", "data-train": m[1], style: `--c:${m[1] === G.players.length ? MEXICAN_COLOR : colorOf(m[1])}`, onclick: () => playMove(m) },
+        trainName(m[1]), h("small", {}, `on the ${endOf(m)}${branch(m)}`)))
         : h("p", {}, G.status !== "playing" ? "" : mine ? "Tap a domino, then choose a train." : "Watch the big screen. You can drag your dominoes into order while you wait."),
         away && h("button", { class: "btn small brass", onclick: guard(() => act("autopilot", { seat: G.turn })) }, `${now.name} is away: let computer play`)),
       turnButtons(), handView(40))));
+  $(".choices").scrollTop = seen;
+  fadeChoices();
   const hand = $(".hand");                               // as large as will fit without scrolling
   for (let size = 92; size >= 26; size -= 2) {
     hand.style.setProperty("--h", size + "px");
     if (hand.scrollHeight <= hand.clientHeight + 1) break;
   }
+  restScroll();
   tickClock();
 }
 
@@ -886,8 +1028,14 @@ function renderTable() {
         peek ? h("button", { id: "dominoes", class: "btn" + (mine ? "" : " brass"), onclick: () => showTrains(false) }, "My dominoes") : turnButtons()),
       !peek && handView(size))));
 
+  const shelf = $(".platform"), tiles = $(".hand");
+  if (tiles) {                                           // small phones: shrink the hand to fit, beside or under the trains
+    const over = q => getComputedStyle(q).overflowY === "auto" && q.scrollHeight > q.clientHeight + 1;
+    for (let u = size - 2; u >= 26 && (over(shelf) || over(tiles)); u -= 2) tiles.style.setProperty("--h", u + "px");
+    restScroll();
+  }
   $(".yard").scrollTop = top;
-  if (bigScreen) fitScreen();
+  if (bigScreen) { fitScreen(); fitNumbers(); $(".yard").classList.remove("measuring"); }
   landscape();
   document.querySelectorAll(".track").forEach(t => {
     const l = t.querySelector(".line"), old = yardScroll[t.dataset.train], len = G.trains[t.dataset.train].nodes.length;
@@ -912,13 +1060,13 @@ function follow(prev) {
 }
 // Updates rebuild the table, which would stop a glide halfway, so this runs again after each one.
 function keepFollowing() {
-  if (!G || G.status !== "playing" || allTrains) return;     // someone looking around should not be moved
+  if (!G || G.status !== "playing" || allTrains || pressing() || Date.now() - press.flung < 4000) return;     // someone looking around should not be moved
   clearTimeout(followed.timer);
   const since = Date.now() - followed.at, wait = followed.watch == null ? 0 : WATCH;
   if (since < wait) {
     showTrack(followed.watch);
     followed.timer = setTimeout(keepFollowing, wait - since);
-  } else if (followed.next && since < wait + 900) showTrack(G.turn);
+  } else if (followed.next && since < wait + 900 && !(G.turn === G.you && showSlots())) showTrack(G.turn);
 }
 function showTrack(i) {
   const yard = $(".yard"), track = $(`.track[data-train="${i}"]`);
@@ -1046,6 +1194,10 @@ function placeTrain() {
 function tickClock() {
   const c = $(".clock");
   if (!c || !clockEnd) return;
+  if (G.rules.clock === "game" && !G.overtime && clockEnd <= Date.now()) {
+    G.overtime = true; clockEnd += 10000;
+    if ($(`[data-bank="${G.turn}"]`)) $(`[data-bank="${G.turn}"]`).textContent = "⏱ 0:00";
+  }      // as the server does
   const left = Math.max(0, (clockEnd - Date.now()) / 1000);
   c.textContent = (G.overtime ? "overtime " : "") + mmss(left);
   const bank = !G.overtime && $(`[data-bank="${G.turn}"]`);
@@ -1076,18 +1228,21 @@ function arrange() {
 }
 
 /* Tap to select, double-tap to flip, drag onto a train to play, drag within the hand to reorder. */
+let lifted = null;                                       // the tile being dragged
 function startDrag(e, item) {
   if (e.button) return;
-  const btn = e.currentTarget, x0 = e.clientX, y0 = e.clientY, id = e.pointerId;
+  const btn = e.currentTarget, wide = btn.offsetWidth, face = btn.firstChild, x0 = e.clientX, y0 = e.clientY, id = e.pointerId;
   let ghost = null, over = null;
   const at = ev => document.elementFromPoint(ev.clientX, ev.clientY);
   const move = ev => {
     if (ev.pointerId !== id) return;
     if (!ghost && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 9) return;
     if (!ghost) {
-      ghost = h("div", { class: "ghost", style: `--h:${btn.offsetWidth}px` }, btn.firstChild.cloneNode(true));
+      ghost = h("div", { class: "ghost", style: `--h:${wide}px` }, face.cloneNode(true));
       document.body.append(ghost);
-      btn.classList.add("lift");
+      lifted = item.t;
+      const here = document.getElementById("tile-" + item.t);
+      if (here) here.classList.add("lift");
     }
     ghost.style.left = ev.clientX + "px"; ghost.style.top = ev.clientY + "px";
     if (over) over.classList.remove("over");
@@ -1100,6 +1255,7 @@ function startDrag(e, item) {
     removeEventListener("pointermove", move); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
     if (!ghost) { if (ev.type === "pointerup") tapTile(ev, item.t); return; }
     ghost.remove();
+    lifted = null;
     if (ev.type === "pointerup" && G) {
       const el = at(ev), track = el && el.closest(".track"), other = el && el.closest("[data-tile]");
       if (track) {
@@ -1110,6 +1266,7 @@ function startDrag(e, item) {
       } else if (other && +other.dataset.tile !== item.t) {
         const from = order.findIndex(o => o.t === item.t);
         const to = order.findIndex(o => o.t === +other.dataset.tile);
+        if (from < 0 || to < 0) return renderTable();          // played by the computer meanwhile
         order.splice(to, 0, ...order.splice(from, 1));
         order.forEach(o => { o.run = false; });
         saveOrder();
@@ -1122,13 +1279,14 @@ function startDrag(e, item) {
 
 /* ---------- sheets ---------- */
 const closeBtn = label => h("button", { id: "close", class: "btn plain", onclick: () => showOverlay(null) }, label || "Close");
-const scoresSheet = () => sheet(h("h2", {}, "Timetable"), h("p", { class: "muted" }, "Points so far. Lowest total wins."), scoreTable(G.players, i => i === G.you), h("div", { class: "foot" }, closeBtn()));
+const scoresSheet = () => sheet(h("h2", { class: "timetable" }, "Timetable"), h("p", { class: "muted" }, "Points so far. Lowest total wins."), scoreTable(G.players, i => i === G.you), h("div", { class: "foot" }, closeBtn()));
 const logSheet = () => sheet(h("h2", {}, "Recent moves"), h("ol", { class: "log", reversed: true }, G.log.slice().reverse().map(t => h("li", {}, t))), h("div", { class: "foot" }, closeBtn()));
 function menuSheet() {
   const toggle = (id, label, on, set) => h("div", { class: "rule" }, h("label", { for: id }, label), h("input", { id, type: "checkbox", class: "switch", checked: on, onchange: e => set(e.target.checked) }));
   return sheet(h("h2", {}, solo ? "Your game" : "Game " + G.code),
     toggle("opt-num", "Show numbers instead of dots", numbers, v => { numbers = v; saved.set("numbers", v ? "1" : "0"); renderTable(); }),
     toggle("opt-snd", "Sounds", !muted, v => { muted = !v; saved.set("muted", v ? "0" : "1"); if (v) whistle(); }),
+    canBuzz && !bigScreen && toggle("opt-buzz", "Vibrate on your turn", buzzes, v => { buzzes = v; saved.set("buzz", v ? "1" : "0"); if (v) buzz(); }),
     !bigScreen && h("h3", {}, "Your train color"),
     !bigScreen && colorPicker(c => { G.players[G.you].color = c; renderTable(); showOverlay(menuSheet()); }),
     h("details", { class: "rules" }, h("summary", {}, "House rules in this game"), rulesForm(G.rules, false)),
@@ -1136,9 +1294,9 @@ function menuSheet() {
       helpButton("btn plain"),
       h("button", { class: "btn plain", onclick: () => go("#/") }, "Back to station"),
       G.status !== "finished" && !bigScreen && !solo && h("button", { class: "btn plain", onclick: () => ask("Leave the game?", "The computer will play for you until you come back.", "Leave game", async () => {
-        polling.abort(); await act("leave"); go("#/");
+        await leaveGame();
       }, "Keep playing") }, "Leave game"),
-      G.canEnd && h("button", { id: "end-game", class: "btn", onclick: () => askEnd(G.code, false, () => { toast("Game ended"); go("#/"); }) }, "End game"),
+      G.canEnd && h("button", { id: "end-game", class: "btn", onclick: () => askEnd(G.code, false, () => { toast("Game ended"); goHome(); }) }, "End game"),
       closeBtn("Keep playing")));
 }
 function roundSheet() {
@@ -1160,6 +1318,7 @@ function roundSheet() {
       !done && bigScreen && G.isHost && h("button", { class: "btn", onclick: guard(() => act("ready")) }, "Next stop now"),
       !done && !bigScreen && h("button", { id: "ready", class: "btn", disabled: me_.ready, onclick: guard(() => act("ready")) }, me_.ready ? `Waiting for ${waiting.join(", ") || "the others"}` : "Next stop")));
   s.firstChild.classList.add("round-sheet");
+  resultsSeen = resultsKey();
   return s;
 }
 
@@ -1174,6 +1333,7 @@ let soloByChoice = false;
 function playSolo(chosen) {
   solo = true;
   soloByChoice = Boolean(chosen);
+  if (chosen) history.replaceState(null, "", "#/");      // a game on the server can't be reached from here
   Solo.load();
   me = Solo.user();
   route();

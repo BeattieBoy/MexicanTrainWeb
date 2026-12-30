@@ -368,6 +368,12 @@ class ServerTest(unittest.TestCase):
         new = self.call("/api/games/" + code, {"type": "rematch"}, b)["code"]
         self.assertEqual(self.call("/api/games/" + code, {"type": "rematch"}, a)["code"], new)
         self.assertEqual(len(self.see(new, a)["players"]), 2)
+        # Going back to the old results: join again even once it has started, and forget it once it is closed.
+        self.call("/api/games/" + new, {"type": "start"}, b)
+        self.assertEqual(self.call("/api/games/" + code, {"type": "rematch"}, a)["code"], new)
+        self.assertEqual(self.see(code, a)["nextCode"], new)
+        self.call("/api/games/" + new, {"type": "end"}, b)
+        self.assertIsNone(self.see(code, a)["nextCode"])
 
     def test_time_limits_hand_the_turn_over(self):
         for kind in ("turn", "game"):

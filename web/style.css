@@ -256,6 +256,7 @@ td .left{margin-left:auto}
   .yard{min-height:0}
   .platform{border-top:0;border-left:5px solid var(--brass);overflow:auto}
   .hand{max-height:none}
+  .table:not(.pocket) .hand button{touch-action:pan-y}      /* up and down scrolls the tiles; sideways drags one onto a train */
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media (max-width:359px){
@@ -274,8 +275,8 @@ td .left{margin-left:auto}
 .screen .line::-webkit-scrollbar{display:none}
 .screen .plate{font-size:max(11px,calc(var(--s)*.42));min-height:0;flex-wrap:nowrap}
 .screen .plate b{font-size:max(12px,calc(var(--s)*.5))}
+.screen .plate .away{font-size:max(13px,calc(var(--s)*.4));min-height:0;line-height:1.5}
 .screen .plate .tag,.screen .crossing{font-size:max(11px,calc(var(--s)*.42))}
-.screen .need span{font-size:calc(var(--s)*.550)}
 .invite.poster-size .qr{width:min(300px,60vw)}
 .invite.poster-size .bigcode{font-size:clamp(48px,11vw,120px)}
 .invite.poster-size .url{font-size:20px}
@@ -291,14 +292,15 @@ td .left{margin-left:auto}
 /* A phone in one: only the player's own dominoes */
 .table.pocket{display:flex}
 .pocket .platform{flex:1;min-height:0;display:flex;flex-direction:column;border-left:0;overflow:hidden}
-.pocket .hand{flex:1;min-height:0;max-height:none;align-content:center}
+.pocket .hand{flex:1;min-height:0;max-height:none;align-content:safe center}
 .pocket .acts{justify-content:center;min-height:52px;flex:none}
 /* The number that continues the player's own train */
 .own{display:flex;flex-wrap:wrap;gap:4px 10px;justify-content:center;align-items:center;padding:8px 2px 0;flex:none;color:var(--mist)}
 .own .plate,.own .need{padding:0;min-height:0}
-.choices{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center;min-height:76px;padding:8px 2px;flex:none}
+.choices{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-content:safe center;align-items:center;padding:8px 2px;flex:none;height:clamp(76px,calc(var(--rows,1)*62px + 10px),36vh);overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--brass) transparent}
+.choices.more{-webkit-mask-image:linear-gradient(#000 calc(100% - 30px),#0003);mask-image:linear-gradient(#000 calc(100% - 30px),#0003)}
 .choices p{margin:0;text-align:center;color:var(--mist)}
-.choice{min-height:52px;padding:6px 18px;border:2px solid #fff3d6;border-radius:8px;background:linear-gradient(#ffffff3d,#0000 45%,#0000003a),var(--c);color:#fff;font:700 18px/1.15 var(--slab);text-shadow:0 1px 2px #000a;box-shadow:0 0 0 1px #2a140a,0 3px 8px #0008}
+.choice{flex:0 1 calc(50% - 4px);max-width:230px;min-height:52px;padding:5px 8px;border:2px solid #fff3d6;border-radius:8px;background:linear-gradient(#ffffff3d,#0000 45%,#0000003a),var(--c);color:#fff;font:700 18px/1.15 var(--slab);text-shadow:0 1px 2px #000a;box-shadow:0 0 0 1px #2a140a,0 3px 8px #0008}
 .choice small{display:block;font:600 14px/1.2 var(--text)}
 /* On its side: the message and buttons stand beside the dominoes, which get the full height */
 @media (max-height:480px) and (orientation:landscape){
@@ -309,7 +311,8 @@ td .left{margin-left:auto}
   .pocket .platform{grid-column:1/-1;display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) minmax(128px,21%);gap:0 8px;padding-inline:max(6px,env(safe-area-inset-left)) max(6px,env(safe-area-inset-right))}
   .pocket .hand{grid-area:1/1/4/2}
   .pocket .own{grid-area:1/2}
-  .pocket .choices{grid-area:2/2;flex-direction:column;flex-wrap:nowrap;overflow-y:auto;min-height:0;gap:8px;padding:8px 2px;justify-content:safe center}
-  .pocket .choice{width:100%;flex:none}
+  .pocket .choices{grid-area:2/2;flex-direction:column;flex-wrap:nowrap;height:auto;min-height:0;gap:6px;padding:6px 2px;justify-content:safe center}
+  .pocket .choice{width:100%;flex:none;min-height:44px;padding-block:3px}
+  .pocket.picking .acts{display:none}                        /* the choices need the room; putting the domino back returns these */
   .pocket .acts{grid-area:3/2;min-height:0;padding-bottom:4px}
 }
