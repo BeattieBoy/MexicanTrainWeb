@@ -6,20 +6,20 @@ house rule lets a double fork. Without splits it is always a simple chain.
 import random
 import time
 
-COLORS = 10         # train colors on offer, at least one per seat; the Mexican Train has its own
-SETS = {6: 4, 9: 6, 12: 8, 15: 10}          # highest pip -> most players
+COLORS = 10         # train colors on offer, more than there are seats; the Mexican Train has its own
+SETS = {6: 3, 9: 5, 12: 7, 15: 9}           # highest pip -> most players; the Mexican Train takes the last place
 
 DEFAULT_RULES = {
     "maxPip": 12,            # 6, 9, 12, 15
     "rounds": 0,             # 0 = one round per double in the set
     "handSize": 0,           # 0 = automatic from player count
-    "noSplits": True,        # False: a covered double may take a second branch
+    "splits": "none",        # where a covered double may take a second branch: "none" | "mexican" | "all"
     "mexicanOpens": "lap",   # "start" | "lap" (after everyone's first turn) | "round2"
     "ownTrainFirst": False,  # must start your own train before playing elsewhere
     "longFirstTurn": False,  # lay as many tiles as you can when starting your train
     "coverDoubles": True,    # an open double must be covered before anything else
     "chainDoubles": False,   # may play further doubles before covering the first
-    "finishOnDouble": True,  # may go out on an uncovered double
+    "finishOnDouble": False, # may go out on an uncovered double
     "mustPlay": True,        # may not draw while holding a playable tile
     "drawUntil": False,      # keep drawing until something is playable
     "showMoves": False,      # the page highlights playable tiles in your hand
@@ -30,7 +30,7 @@ DEFAULT_RULES = {
     "gameMinutes": 10,       # used by "game": each player's thinking time, all rounds
 }
 CHOICES = {
-    "maxPip": tuple(SETS), "mexicanOpens": ("start", "lap", "round2"),
+    "maxPip": tuple(SETS), "splits": ("none", "mexican", "all"), "mexicanOpens": ("start", "lap", "round2"),
     "doubleBlank": (0, 25, 50), "clock": ("none", "turn", "game"),
     "turnSeconds": (15, 30, 60, 90, 120), "gameMinutes": (3, 5, 10, 15, 20, 30, 45),
 }
@@ -43,6 +43,8 @@ class RuleError(Exception):
 
 def clean_rules(raw):
     rules = dict(DEFAULT_RULES)
+    if isinstance(raw, dict) and "noSplits" in raw and "splits" not in raw:     # saved by an earlier version
+        raw = dict(raw, splits="all" if raw["noSplits"] is False else "none")
     for key, default in DEFAULT_RULES.items():
         if not isinstance(raw, dict) or key not in raw:
             continue
@@ -121,6 +123,7 @@ class Game:
     def from_dict(cls, data):
         g = cls(data["code"], data["host"], data["rules"])
         g.__dict__.update(data)
+        g.rules = clean_rules(data["rules"])
         for p in g.players:                 # games saved before colors could be chosen
             if "color" not in p:
                 p["color"] = g.free_color()
@@ -210,7 +213,9 @@ class Game:
     def set_rules(self, raw):
         rules = clean_rules(raw)
         if len(self.players) > SETS[rules["maxPip"]]:
-            raise RuleError("Too many players for a double-%d set" % rules["maxPip"])
+            most = SETS[rules["maxPip"]]
+            raise RuleError("A double-%d set takes %d players and the Mexican Train. Remove %d first."
+                            % (rules["maxPip"], most, len(self.players) - most))
         self.rules = rules
         self.touch()
 
@@ -288,6 +293,10 @@ class Game:
     def me(self):
         return self.players[self.turn]
 
+    def splits(self, ti):
+        """Whether the doubles on this train may take a second branch."""
+        return self.rules["splits"] == "all" or (self.rules["splits"] == "mexican" and ti == self.mexican)
+
     def open_ends(self, ti):
         """[(node index, value)]; node -1 is the engine itself."""
         nodes = self.trains[ti]["nodes"]
@@ -297,7 +306,7 @@ class Game:
         for nd in nodes:
             if nd["parent"] >= 0:
                 kids[nd["parent"]] += 1
-        split = not self.rules["noSplits"]
+        split = self.splits(ti)
         return [(i, nd["out"]) for i, nd in enumerate(nodes)
                 if kids[i] == 0 or (split and kids[i] == 1 and is_double(nd["tile"]))]
 

@@ -48,6 +48,8 @@
 .fancy .card,.fancy .sheet{border-radius:10px;padding:22px;background:radial-gradient(120% 90% at 50% 0,#fdf3da,#f1dfb8 75%,#e6cf9f);border:1px solid #fff6;outline:2px solid #b98f4a;outline-offset:-9px;box-shadow:0 12px 30px #0009,inset 0 0 40px #b9834322}
 .fancy .card h2,.fancy .sheet h2{color:#8d1d13}
 .fancy .sheet:focus{outline-color:#b98f4a}
+.fancy .shut button{background:linear-gradient(#d23a2c,#8d1d13);border:2px solid #f0c869;padding:9px}
+.fancy .shut button:hover{filter:brightness(1.12)}
 .fancy .topbar b{font-size:24px;color:#ffe6b4;text-shadow:0 2px 4px #000}
 .fancy .topbar{color:#ffe6b4}
 .fancy .ticket{background:radial-gradient(120% 90% at 50% 0,#fdf3da,#efdbb0)}
@@ -76,6 +78,10 @@
 .active .puff,.departing .puff{animation:chuff 2.4s linear infinite}
 .active .puff:nth-child(2),.departing .puff:nth-child(2){animation-delay:.8s}
 .active .puff:nth-child(3),.departing .puff:nth-child(3){animation-delay:1.6s}
+/* Steam let go from the cylinders: it shoots out, billows, and hangs a moment before it thins. Timed to snd-steam.mp3. */
+.vent{position:absolute;z-index:2;left:calc(var(--u)*1.05);top:calc(var(--u)*2.08);pointer-events:none}
+.vent i{position:absolute;left:calc(var(--u)*-.5);top:calc(var(--u)*-.5);width:var(--u);height:var(--u);background:url(fx-puff.webp) center/contain no-repeat;opacity:0;animation:vent 1.7s cubic-bezier(.1,.7,.3,1) var(--at) both}
+@keyframes vent{0%{transform:scale(.15);opacity:0}8%{opacity:1}45%{opacity:.9}100%{transform:translate(calc(var(--u)*var(--x)),calc(var(--u)*var(--y))) scale(var(--z));opacity:0}}
 @keyframes chuff{0%{transform:translate(0,30%) scale(.45);opacity:0}15%{opacity:.95}100%{transform:translate(220%,-45%) scale(1.9);opacity:0}}
 .half{position:absolute;width:calc(var(--u)*.860);height:calc(var(--u)*.860);background:url(fx-pips.webp) calc(var(--v)*var(--u)*-.860) 0/calc(var(--u)*13.760) calc(var(--u)*1.720)}
 .half.up{background-position-y:calc(var(--u)*-.860)}
@@ -87,8 +93,8 @@
 .ftile .half.flat.second{left:calc(var(--u)*1.190)}
 .ftile.flat .half{top:calc(var(--u)*.167)}
 
-.fancy .car{width:calc(var(--u)*2.360);height:calc(var(--u)*2.2);padding:0;background:url(fx-car.webp) 0 0/100% 100% no-repeat}
-.fancy .car.double{width:calc(var(--u)*1.380);height:calc(var(--u)*3.2);margin-top:calc(var(--u)*-.450);background-image:url(fx-car2.webp)}
+.fancy .car{width:calc(var(--u)*2.360);height:calc(var(--u)*2.2);padding:0;background:var(--car) 0 0/100% 100% no-repeat}
+.fancy .car.double{width:calc(var(--u)*1.380);height:calc(var(--u)*3.2);margin-top:calc(var(--u)*-.450);background-image:var(--tall)}
 .fancy .car::before{display:none}
 .car .half{left:calc(var(--u)*.250);top:calc(var(--u)*.392)}
 .car .half.flat.second{left:calc(var(--u)*1.250)}
@@ -108,7 +114,7 @@
 .fancy .head .fact b{display:inline-block;margin-left:3px;padding:3px 8px;border-radius:4px;color:#ffe9bd;font:700 20px/1.150 var(--sign);background:linear-gradient(#33302e 0 48%,#000 48% 52%,#262321 52%);box-shadow:inset 0 0 3px #000,0 0 0 1px #0a0706,0 1px 0 1px #b98a4a66}
 .fancy .status{position:relative;z-index:2;background:linear-gradient(#22201e 0 49%,#0b0a0a 49% 52%,#1b1917 52%);color:#ffc95e;border:0;border-bottom:3px solid #8a5f2c;font:700 20px/1.250 var(--sign);letter-spacing:.05em;text-transform:uppercase;text-shadow:0 0 8px #ff9d2e80;box-shadow:0 6px 14px #0008}
 .fancy .status.mine{background:linear-gradient(#ffdf8e 0 49%,#c98f2c 49% 52%,#f0ba4c 52%);color:#3a1d06;text-shadow:0 1px 0 #fff8}
-.fancy .yard{background:url(fx-ground.webp) 50% 0/var(--ground);padding:12px 0 20px;gap:10px 0;box-shadow:inset 0 0 90px #3a1a0899;background-attachment:local;overflow-x:hidden}
+.fancy .yard{background:url(fx-ground.webp) 50% 0/var(--ground);padding:12px 0 20px;gap:10px 12px;box-shadow:inset 0 0 90px #3a1a0899;background-attachment:local;overflow-x:hidden}
 .fancy .track{background:none;border:0;border-radius:0;isolation:isolate}
 .fancy .track.active::before{content:"";position:absolute;inset:-6px 0;z-index:-2;background:radial-gradient(50% 50% at 50% 50%,#ffe7a08c,#ffe09058 55%,#ffd98000)}
 .fancy .track.can .line{background:radial-gradient(50% 50% at 50% 50%,#9dffc57a,#9dffc500) 0 100%/100% calc(100% - var(--plate)) no-repeat}
@@ -137,6 +143,16 @@
 /* Red while only the owner may play there, green once it is open to everyone */
 .fancy .need.open span{background:radial-gradient(circle at 35% 25%,#4fc47f,#187a43 55%,#0d5229);box-shadow:0 0 0 2px #fff3d6,0 0 0 3.5px #06301a,0 4px 6px #0007,inset 0 1px 1px #fff8}
 .fancy .need button{min-width:calc(var(--u)*1.9);height:calc(var(--u)*1);min-height:0;margin-bottom:calc(var(--u)*.1);border:3px solid #d9ffe6;border-radius:9px;background:#24c46b55;font:700 calc(var(--u)*.520)/1 var(--sign);letter-spacing:.06em;text-transform:uppercase;text-shadow:0 1px 3px #000;box-shadow:0 0 18px #6dffab,inset 0 0 14px #6dffab99}
+/* The end of a line beside another train. The picture is 2.25 units wide and lies over the last .8 of the track, so a long train rolls out of sight behind it. */
+.bumper{display:none;position:absolute;bottom:var(--foot,0px);width:calc(var(--u)*2.250);height:calc(var(--u)*2.500);background:0 0/100% 100% no-repeat;pointer-events:none}
+.ends-left>.bumper.left{display:block;left:0;background-image:url(fx-endleft.webp)}
+.ends-right>.bumper.right{display:block;right:0;background-image:url(fx-endright.webp)}
+/* Beside it the ground stays put, and blends into the ground a long train takes along */
+.long .bumper:not(.upper)::before{content:"";position:absolute;z-index:-4;top:calc(var(--u)*2.500 + var(--foot) - var(--high));bottom:0;width:calc(var(--u)*2.650);background:url(fx-ground.webp) var(--gx) var(--gy)/var(--ground)}
+.long .bumper.left::before{left:0;-webkit-mask:linear-gradient(270deg,#0000,#000 calc(var(--u)*1.200));mask:linear-gradient(270deg,#0000,#000 calc(var(--u)*1.200))}
+.long .bumper.right::before{right:0;-webkit-mask:linear-gradient(90deg,#0000,#000 calc(var(--u)*1.200));mask:linear-gradient(90deg,#0000,#000 calc(var(--u)*1.200))}
+.ends-left>.line{margin-left:calc(var(--u)*1.450)}
+.ends-right>.line{margin-right:calc(var(--u)*1.450)}
 /* Sidings for forked trains: every row is 2.75 units, so the rendered curve always meets the track */
 .fancy .fork{position:relative;border:0;border-radius:0;gap:0}
 .fancy .fork>.branch{min-height:calc(var(--u)*2.750);background:url(fx-track.webp) 0 calc(100% + var(--u)*.150)/calc(var(--u)*8) calc(var(--u)*1.220) repeat-x content-box content-box;position:relative}
@@ -160,8 +176,9 @@
 .depot{--in:.07;--wide:calc(var(--u)*3.7);height:calc(var(--u)*2.5);background-image:url(fx-depot.webp)!important}
 .agave{--in:.12;--wide:calc(var(--u)*2.2);height:calc(var(--u)*1.4);background-image:url(fx-agave.webp)!important}
 .tower{--in:.05;--wide:calc(var(--u)*2);height:calc(var(--u)*3.1);background-image:url(fx-tower.webp)!important}
-/* Papel picado over the Mexican Train */
-.mexican .land::before{content:"";position:absolute;left:calc(var(--x) + 274px);right:0;top:calc(var(--u)*.180);height:34px;z-index:-1;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='34'%3E%3Cpath d='M0 3q120 7 240 0' stroke='%234a2a14' fill='none' stroke-width='1.500'/%3E%3Cg fill-rule='evenodd'%3E%3Cpath id='f' fill='%23e0368c' d='M6 4h40v20l-5 5-5-5-5 5-5-5-5 5-5-5-5 5-5-5zM26 9l-4 5 4 5 4-5zM13 10l-2 3 2 3 2-3zM39 10l-2 3 2 3 2-3z'/%3E%3Cpath fill='%23179c8f' d='M54 5h40v20l-5 5-5-5-5 5-5-5-5 5-5-5-5 5-5-5zM74 10l-4 5 4 5 4-5zM61 11l-2 3 2 3 2-3zM87 11l-2 3 2 3 2-3z'/%3E%3Cpath fill='%23f0a51e' d='M102 6h40v20l-5 5-5-5-5 5-5-5-5 5-5-5-5 5-5-5zM122 11l-4 5 4 5 4-5zM109 12l-2 3 2 3 2-3zM135 12l-2 3 2 3 2-3z'/%3E%3Cpath fill='%23cf2d22' d='M150 5h40v20l-5 5-5-5-5 5-5-5-5 5-5-5-5 5-5-5zM170 10l-4 5 4 5 4-5zM157 11l-2 3 2 3 2-3zM183 11l-2 3 2 3 2-3z'/%3E%3Cpath fill='%235a3fae' d='M198 4h38v20l-5 5-5-5-5 5-5-5-5 5-5-5-5 5-3-5zM217 9l-4 5 4 5 4-5zM205 10l-2 3 2 3 2-3zM229 10l-2 3 2 3 2-3z'/%3E%3C/g%3E%3C/svg%3E") 0 0 repeat-x;filter:drop-shadow(0 4px 3px #0005)}
+/* Papel picado over the Mexican Train: one flag for each tile left in the boneyard */
+.flags{--w:48px;position:absolute;top:0;right:0;max-width:calc(var(--w)*var(--n));height:calc(var(--w)*34/48);z-index:-1;pointer-events:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='34'%3E%3Cpath d='M0 3q120 7 240 0' stroke='%234a2a14' fill='none' stroke-width='1.500'/%3E%3Cg fill-rule='evenodd'%3E%3Cpath id='f' fill='%23e0368c' d='M6 4h40v20l-5 5-5-5-5 5-5-5-5 5-5-5-5 5-5-5zM26 9l-4 5 4 5 4-5zM13 10l-2 3 2 3 2-3zM39 10l-2 3 2 3 2-3z'/%3E%3Cpath fill='%23179c8f' d='M54 5h40v20l-5 5-5-5-5 5-5-5-5 5-5-5-5 5-5-5zM74 10l-4 5 4 5 4-5zM61 11l-2 3 2 3 2-3zM87 11l-2 3 2 3 2-3z'/%3E%3Cpath fill='%23f0a51e' d='M102 6h40v20l-5 5-5-5-5 5-5-5-5 5-5-5-5 5-5-5zM122 11l-4 5 4 5 4-5zM109 12l-2 3 2 3 2-3zM135 12l-2 3 2 3 2-3z'/%3E%3Cpath fill='%23cf2d22' d='M150 5h40v20l-5 5-5-5-5 5-5-5-5 5-5-5-5 5-5-5zM170 10l-4 5 4 5 4-5zM157 11l-2 3 2 3 2-3zM183 11l-2 3 2 3 2-3z'/%3E%3Cpath fill='%235a3fae' d='M198 4h38v20l-5 5-5-5-5 5-5-5-5 5-5-5-5 5-3-5zM217 9l-4 5 4 5 4-5zM205 10l-2 3 2 3 2-3zM229 10l-2 3 2 3 2-3z'/%3E%3C/g%3E%3C/svg%3E") 0 0/calc(var(--w)*5) 100% repeat-x;filter:drop-shadow(0 4px 3px #0005)}
+.flags.more{-webkit-mask:linear-gradient(270deg,#0000,#000 56px);mask:linear-gradient(270deg,#0000,#000 56px)}
 
 /* ---- your platform ---- */
 .fancy .platform{position:relative;z-index:3;border-top:0;background:linear-gradient(#0009,#0000 26px),linear-gradient(#0000 60%,#0006),url(fx-planks.webp) 0 0/900px;box-shadow:0 -5px 0 #d9a94f,0 -6px 0 #7a4f16,0 -8px 0 #f3d58c,0 -16px 22px #0009;padding-top:3px;padding-bottom:max(0px,env(safe-area-inset-bottom))}
@@ -174,7 +191,7 @@
 .fancy .hand.turn .dud{opacity:1;filter:brightness(.62) saturate(.85)}
 .fancy .hand .sel{transform:translateY(-10px) scale(1.060)}
 .fancy .hand .sel .ftile::after{box-shadow:0 0 0 3px #ffd25e,0 0 18px 5px #ffc53d}
-.fancy .hand button:hover:not(.sel){transform:translateY(-4px)}
+.fancy .hand .hover:not(.sel){transform:translateY(-4px)}
 .fancy .hand button{margin-bottom:calc(var(--h)*-.120)}
 .fancy .hand .linked{box-shadow:none}
 .fancy .hand .linked .ftile::before{content:"";position:absolute;left:0;right:0;bottom:0;height:4px;border-radius:2px;background:linear-gradient(#ffe08a,#b5781c)}
@@ -191,10 +208,9 @@
   .fancy .head{gap:7px;font-size:13px}
   .fancy .head .fact b{font-size:16px;padding:2px 5px}
   .fancy .status{font-size:17px}
-  .fancy .yard{padding:8px 0 14px;gap:6px 0}
+  .fancy .yard{padding:8px 0 14px;gap:6px 12px}
   .fancy .plate b{font-size:16px;padding:4px 15px}
   .fancy .plate .tag{font-size:13px;padding:2px 7px}
-  .mexican .land::before{left:calc(var(--x) + 226px)}
   .fancy .plate{padding-inline:8px}
   .fancy .btn{font-size:17px}
   .fancy .hand{gap:2px 0}
@@ -214,10 +230,10 @@
 .fancy .screen .head{font-size:clamp(15px,1.5vw,28px);gap:clamp(8px,1.2vw,24px)}
 .fancy .screen .head .fact b{font-size:1.2em}
 .fancy .screen .head .status{background:none;border:0;box-shadow:none;padding:0;font-size:1.3em}
-.fancy .screen .yard{gap:calc(var(--s)*.150) 0;padding:calc(var(--s)*.2) 0}
+.fancy .screen .yard{gap:calc(var(--s)*.150) calc(var(--s)*.35);padding:calc(var(--s)*.2) 0}
 .fancy .screen .plate b{font-size:max(12px,calc(var(--s)*.5));padding:.26em .95em}
 .fancy .screen .plate .tag,.fancy .screen .crossing{font-size:max(11px,calc(var(--s)*.4))}
-.screen .mexican .land::before{left:calc(var(--x) + var(--s)*6 + 72px);height:calc(var(--s)*.9);background-size:calc(var(--s)*6.300) calc(var(--s)*.9)}
+.screen .flags{--w:max(48px,calc(var(--s)*1.27))}
 .fancy .own{--u:46px;font:600 18px/1 var(--sign);letter-spacing:.03em;color:#ffe6b8;text-shadow:0 1px 3px #000}
 .fancy .own .plate,.fancy .own .need{padding:0}
 @media (max-height:480px) and (orientation:landscape){.fancy .own{--u:38px}}

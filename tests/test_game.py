@@ -3,10 +3,11 @@ import os
 import random
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from game import (CHOICES, COLORS, DEFAULT_RULES, SETS, Game, RuleError, auto_hand, bot_step,
-                  ends, full_set, is_double, tile)
+                  clean_rules, ends, full_set, is_double, tile)
 
 
 def rigged(rules=None, hands=(), engine=12, boneyard=(), round_no=0, lay=None):
@@ -98,13 +99,25 @@ class Rules(unittest.TestCase):
             self.assertEqual(((12, 12), 2) in targets(g), chain)
 
     def test_splits(self):
-        for no_splits in (True, False):
-            g = rigged({"noSplits": no_splits}, [[(5, 9), (0, 1)], [(3, 4), (0, 3)]],
-                       lay={0: [(12, 5), (5, 5), (5, 8)]}, boneyard=[(1, 1)])
-            self.assertEqual(targets(g), set() if no_splits else {((5, 9), 0)})
-            if not no_splits:
-                g.play(0, tile(5, 9), 0, 1)
-                self.assertEqual({v for _, v in g.open_ends(0)}, {8, 9})   # two branches at most
+        for mode, where in (("none", ()), ("mexican", (2,)), ("all", (0, 2))):
+            for ti in (0, 2):                           # their own train, then the Mexican Train
+                g = rigged({"splits": mode, "mexicanOpens": "start"}, [[(5, 9), (0, 1)], [(3, 4), (0, 3)]],
+                           lay={ti: [(12, 5), (5, 5), (5, 8)]}, boneyard=[(1, 1)])
+                self.assertEqual(targets(g), {((5, 9), ti)} if ti in where else set())
+                if ti in where:
+                    g.play(0, tile(5, 9), ti, 1)
+                    self.assertEqual({v for _, v in g.open_ends(ti)}, {8, 9})   # two branches at most
+
+    def test_rules_saved_before_splits_had_three_choices(self):
+        for old, new in ((True, "none"), (False, "all")):
+            self.assertEqual(clean_rules({"noSplits": old})["splits"], new)
+            data = rigged({}, [[(0, 1)], [(0, 3)]]).to_dict()
+            data = json.loads(json.dumps(dict(data, rules=dict(data["rules"], noSplits=old))))
+            del data["rules"]["splits"]
+            g = Game.from_dict(data)
+            self.assertEqual(g.rules["splits"], new)
+            self.assertNotIn("noSplits", g.rules)
+            g.legal()
 
     def test_long_first_turn(self):
         g = rigged({"longFirstTurn": True}, [[(12, 3), (3, 4), (4, 9), (1, 1)], [(12, 1), (0, 1)]])
@@ -223,15 +236,38 @@ class Rules(unittest.TestCase):
         for bad in (-1, COLORS, "3", None, True, 1.0):
             with self.assertRaises(RuleError):
                 g.set_color("a", bad)
-        for i in range(7):
+        for i in range(6):
             g.add_player(str(i), "P", bot=True)
-        self.assertEqual(sorted(p["color"] for p in g.players), list(range(10)))
+        self.assertEqual(len({p["color"] for p in g.players}), 9)
         g.set_color("a", g.players[-1]["color"])        # still works with every seat full
-        self.assertEqual(sorted(p["color"] for p in g.players), list(range(10)))
+        self.assertEqual(len({p["color"] for p in g.players}), 9)
         old = json.loads(json.dumps(g.to_dict()))
         for p in old["players"]:
             del p["color"]                              # saved by an earlier version
-        self.assertEqual(sorted(p["color"] for p in Game.from_dict(old).players), list(range(10)))
+        self.assertEqual(len({p["color"] for p in Game.from_dict(old).players}), 9)
+
+    def test_the_mexican_train_takes_a_place(self):
+        for top, most in {6: 3, 9: 5, 12: 7, 15: 9}.items():
+            g = Game("C", "0", {"maxPip": top})
+            for i in range(most):
+                g.add_player(str(i), "P", bot=True)
+            with self.assertRaisesRegex(RuleError, "full"):
+                g.add_player("x", "P")
+        with self.assertRaisesRegex(RuleError, "takes 7 players and the Mexican Train. Remove 2 first"):
+            g.set_rules({"maxPip": 12})
+
+    def test_games_begun_with_more_players_can_finish(self):
+        with mock.patch.dict(SETS, {12: 8}):
+            g = Game("C", "0", {"rounds": 2})
+            for i in range(8):
+                g.add_player(str(i), "P", bot=True)
+            g.start()
+        g = Game.from_dict(json.loads(json.dumps(g.to_dict())))
+        for _ in range(5000):
+            if g.status == "finished":
+                break
+            g.next_round() if g.status == "roundEnd" else bot_step(g)
+        self.assertEqual((g.status, len(g.players)), ("finished", 8))
 
     def test_auto_hands_fit(self):
         for top, most in SETS.items():
@@ -256,7 +292,8 @@ class Simulation(unittest.TestCase):
                 self.assertLess(nd["parent"], i)
                 kids.setdefault(nd["parent"], []).append(i)
             for parent, c in kids.items():
-                fork = parent >= 0 and is_double(tr["nodes"][parent]["tile"]) and not g.rules["noSplits"]
+                fork = parent >= 0 and is_double(tr["nodes"][parent]["tile"]) and (
+                    g.rules["splits"] == "all" or g.rules["splits"] == "mexican" and ti == len(g.players))
                 self.assertLessEqual(len(c), 2 if fork else 1)
         self.assertEqual(sorted(tiles), full_set(g.rules["maxPip"]))
 

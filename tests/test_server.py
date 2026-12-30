@@ -89,7 +89,7 @@ class ServerTest(unittest.TestCase):
         self.assertIn(b"Mexican Train", self.call("/"))
         for path in ("/../server.py", "/%2e%2e/server.py", "/data/t.db", "/..%5cserver.py", "/server.py"):
             self.call(path, status=404)
-        for name, kind in (("fx-car.webp", "image/webp"), ("font-alfa.woff2", "font/woff2")):
+        for name, kind in (("fx-tile.webp", "image/webp"), ("font-alfa.woff2", "font/woff2")):
             with urllib.request.urlopen(self.url + "/" + name) as r:
                 self.assertEqual(r.headers["Content-Type"], kind)
                 etag = r.headers["ETag"]
@@ -118,7 +118,7 @@ class ServerTest(unittest.TestCase):
             with open(os.path.join(web, name), encoding="utf-8") as f:
                 text += f.read()
         names = set(re.findall(r"(?:fx|font)-[a-z0-9]+\.(?:webp|woff2)", text))
-        names |= {"fx-loco%d.webp" % i for i in range(11)} | {"fx-siding%d.webp" % i for i in (1, 2, 3)}
+        names |= {"fx-%s%d.webp" % (kind, i) for kind in ("loco", "carflat", "cartall") for i in range(11)} | {"fx-siding%d.webp" % i for i in (1, 2, 3)}
         self.assertGreater(len(names), 30)
         self.assertEqual([n for n in sorted(names) if not os.path.isfile(os.path.join(web, n))], [])
 
@@ -131,8 +131,8 @@ class ServerTest(unittest.TestCase):
         code, (a, b) = self.table(start=False)
         self.here(code, a)
         self.call("/api/games/" + code, {"type": "start"}, b, status=403)
-        self.call("/api/games/" + code, {"type": "rules", "rules": {"noSplits": False}}, a)
-        self.assertFalse(self.see(code, b)["rules"]["noSplits"])
+        self.call("/api/games/" + code, {"type": "rules", "rules": {"splits": "mexican"}}, a)
+        self.assertEqual(self.see(code, b)["rules"]["splits"], "mexican")
         self.call("/api/games/" + code, {"type": "start"}, a)
         stranger = self.guest("Eve")
         self.see(code, stranger, status=403)

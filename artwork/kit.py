@@ -786,6 +786,61 @@ def semaphore(clear):
     return g
 
 
+def buffer_stop(d):
+    """The end of a line: rails, gravel and a timber bumper. Trains arrive from the left (d=1) or the right (d=-1)."""
+    rnd, red = random.Random(11), mat("bufferred", "#c2281c", 0, .42, .4, bump=.12, scale=26)
+    white = mat("bufferwhite", "#f0e4ca", 0, .45, .3, bump=.12, scale=26)
+
+    def bx(x0, x1, *rest, **kw):
+        return box(min(d * x0, d * x1), max(d * x0, d * x1), *rest, **kw)
+
+    for y in (-.42, .42):
+        rail([(d * x, y) for x in ((-3, -2, -1, 0, 1.02) if d > 0 else (1.02, 0, -1, -2, -3))])
+    for i in range(9):                              # ties: the last few carry the bumper
+        x = .95 - .5 * i
+        o = bx(x - .105, x + .105, -.74 + rnd.uniform(-.03, .03), .74 + rnd.uniform(-.03, .03), -.02, .075, dark_wood(), .015)
+        o.rotation_euler = (0, 0, rnd.uniform(-.02, .02))
+        for y in (-.42, .42):
+            for s in (-.055, .055):
+                bx(x - .02, x + .02, y + s - .02, y + s + .02, .07, .1, iron(), .004)
+    timber = mat("timber", "#75492a", 0, .65, bump=.45, scale=8, vary=.4, stretch=(9, 9, 1))
+    for y in (-.42, .42):
+        bx(.2, .44, y - .12, y + .12, .15, 1.09, timber, .016)      # a post on each rail
+        bx(.17, .47, y - .15, y + .15, .13, .19, iron(), .01)
+        bx(.17, .47, y - .15, y + .15, 1.08, 1.13, iron(), .012)
+        bx(.185, .455, y - .135, y + .135, .42, .47, iron(), .008)
+        # The brace behind it, down to an iron shoe on the last tie
+        brace = prism([(d * .42, .93), (d * .42, .70), (d * .90, .16), (d * 1.08, .16)], y - .085, y + .085, timber, .012)
+        bx(.86, 1.12, y - .12, y + .12, .12, .2, iron(), .01)
+        for x, z in ((.32, .3), (.32, .9), (.54, .68), (.9, .27)):
+            cyl(.026, .03, (d * x, y - (.12 if x < .5 else .085) - .005, z), "Y", iron(), .006, 6)
+    for k in range(5):                              # the beam a runaway train would meet
+        y0 = -.8 + .32 * k
+        bx(-.03, .2, y0, y0 + .321, .42, .8, red if k % 2 == 0 else white, .016 if k in (0, 4) else .003)
+    for y in (-.42, .42):                           # sprung iron buffers
+        cyl(.055, .14, (d * -.09, y, .59), "X", iron(), .008, 24)
+        cyl(.135, .04, (d * -.17, y, .59), "X", black(), .014, 32)
+    # A red lantern on a crossbar between the posts
+    bx(.27, .37, -.5, .5, 1.12, 1.18, iron(), .01)
+    cyl(.1, .05, (d * .32, 0, 1.2), "Z", black(), .01, 24)
+    cyl(.078, .17, (d * .32, 0, 1.31), "Z", mat("lampred", "#ff3a20", glow=1.8), .02, 24)
+    for a in range(4):
+        t = math.pi / 4 + a * math.pi / 2
+        rod((d * .32 + .09 * math.cos(t), .09 * math.sin(t), 1.21), (d * .32 + .09 * math.cos(t), .09 * math.sin(t), 1.41), .009, brass())
+    lathe([(.115, 0), (.1, .03), (.045, .1), (.04, .13), (0, .14)], (d * .32, 0, 1.4), black())
+    ring(.045, .01, (d * .32, 0, 1.57), "Y", brass())
+    rocks, pile = stones(8), Pile()
+    for i in range(6200):
+        x, y = rnd.uniform(-3, 2), rnd.gauss(0, .5)
+        # Past the last tie the gravel rounds off and thins out
+        over = max(0, x - .95) / .5
+        if abs(y) > 1.05 * math.sqrt(max(0, 1 - over ** 2)) or rnd.random() < over * .55:
+            continue
+        lift = .045 * max(0, 1 - max(0, abs(y) - .55) / .4) * (1 - over) - .02
+        pile.add(rnd.choice(rocks), (d * x, y, lift), rnd.uniform(.025, .06), rnd)
+    pile.build()
+
+
 def cactus(h=1.0, seed=0, parent=None, loc=(0, 0, 0)):
     """Ribbed saguaro."""
     g = group("cactus", loc)

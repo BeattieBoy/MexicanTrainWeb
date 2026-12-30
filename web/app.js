@@ -68,33 +68,83 @@ const guard = fn => async e => {
 let bigScreen = false;                                   // this device is the shared screen of a Big Screen game
 const act = (type, extra) => api("games/" + G.code, { type, ...(bigScreen && { screen: true }), ...extra });
 
-/* ---------- sound: a steam whistle and a coupling clunk ---------- */
-let audio;
-function tone(freqs, length, type, volume, delay = 0) {
-  if (muted) return;
+/* ---------- sound: short clips of real trains (see SOUND_CREDITS) ---------- */
+let audio, mixer;
+const CLIPS = ["rails", "crossing", "whistle", "depart", "steam"];
+const clips = {};                                        // name -> a promise of the file, later of the sound in it
+for (const k of CLIPS) (clips[k] = fetch(`snd-${k}.mp3`).then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status))).catch(() => { delete clips[k]; });
+// The place sounds go to: a limiter, so that several at once never crackle. Null while muted.
+function speaker() {
+  if (muted) return null;
   try {
-    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
-    const at = audio.currentTime + delay, gain = audio.createGain();
-    gain.connect(audio.destination);
-    gain.gain.setValueAtTime(0, at);
-    gain.gain.linearRampToValueAtTime(volume, at + .04);
-    gain.gain.setValueAtTime(volume, at + length * .6);
-    gain.gain.linearRampToValueAtTime(0, at + length);
-    for (const f of freqs) {
-      const o = audio.createOscillator();
-      o.type = type; o.frequency.setValueAtTime(f * .96, at);
-      o.frequency.linearRampToValueAtTime(f, at + .08);
-      o.connect(gain); o.start(at); o.stop(at + length);
+    if (!audio) {
+      audio = new (window.AudioContext || window.webkitAudioContext)();
+      for (const k of Object.keys(clips)) (clips[k] = clips[k].then(data => new Promise((done, failed) => audio.decodeAudioData(data, done, failed)))).catch(() => { });
+      mixer = audio.createDynamicsCompressor(); mixer.threshold.value = -12; mixer.connect(audio.destination);
     }
-  } catch { /* no audio */ }
+    if (audio.state !== "running") audio.resume().catch(() => { });
+    return mixer;
+  } catch { return null; }
 }
-const whistle = long => { tone([466, 554, 698], .22, "triangle", .07); tone([466, 554, 698], long ? 1.1 : .4, "triangle", .07, .32); };
-const clunk = () => { tone([150, 95], .09, "square", .05); tone([110], .08, "square", .04, .1); };
+// Phones only allow sound once the page has been tapped.
+for (const type of ["pointerup", "touchend", "keydown"]) addEventListener(type, speaker, { capture: true, passive: true });
+async function sound(name, volume, skip = 0) {
+  const out = speaker(), asked = Date.now();
+  if (!out || !clips[name]) return;
+  try {
+    const [clip] = await Promise.all([clips[name], audio.state === "running" || audio.resume()]);
+    if (muted || Date.now() - asked > 500) return;       // better silent than late
+    const src = audio.createBufferSource(), gain = audio.createGain();
+    src.buffer = clip; gain.gain.value = volume;
+    src.connect(gain); gain.connect(out); src.start(0, skip);
+  } catch { /* a game without sound is still a game */ }
+}
+const turnSound = () => sound("rails", .65);             // a turn is over
+const crossing = () => sound("crossing", 1);             // someone is down to one tile
+const whistle = () => sound("whistle", .9);
+/* The winner's engine chugs away: slow at first, quicker as it gathers speed, then fainter and duller
+   with distance, until a second after it has left the screen. `gone` is how far through it is, 0 to 1. */
+const FAR = 1;
+let chugging = null;
+async function chugAway(seconds, gone) {
+  const out = speaker(), asked = Date.now();
+  if (!out || !clips.depart) return;
+  try {
+    const [clip] = await Promise.all([clips.depart, audio.state === "running" || audio.resume()]);
+    const at = audio.currentTime, late = (Date.now() - asked) / 1000, all = seconds + FAR, end = at + all * (1 - gone) - late;
+    if (muted || end - at < .5 || !G || G.status === "playing") return;
+    hushTrain();
+    const src = audio.createBufferSource(), gain = audio.createGain(), air = audio.createBiquadFilter();
+    const speed = g => .75 + .45 * g, away = Math.max(at + .01, end - all * .52);
+    src.buffer = clip; src.loop = true;
+    src.playbackRate.setValueAtTime(speed(gone), at); src.playbackRate.linearRampToValueAtTime(speed(1), end);
+    air.type = "lowpass"; air.frequency.setValueAtTime(12000, at); air.frequency.setValueAtTime(12000, away); air.frequency.exponentialRampToValueAtTime(900, end);
+    gain.gain.setValueAtTime(.8, at); gain.gain.setValueAtTime(.8, away); gain.gain.exponentialRampToValueAtTime(.05, end); gain.gain.linearRampToValueAtTime(0, end + .1);
+    src.connect(air); air.connect(gain); gain.connect(out); src.start(at); src.stop(end + .1);
+    chugging = { src, gain };
+  } catch { /* as above */ }
+}
+function hushTrain() {                                   // muted, or everyone has moved on
+  if (!chugging) return;
+  const { src, gain } = chugging, now = audio.currentTime;
+  chugging = null;
+  try { gain.gain.cancelScheduledValues(now); gain.gain.setTargetAtTime(0, now, .05); src.stop(now + .3); } catch { /* already over */ }
+}
+const clunk = () => sound("rails", .5, .14);             // straight to the clack
+const hiss = () => sound("steam", 1);                    // someone had to draw
+const SOUND_CREDITS = [["Rails", "stephan", "Public domain", "Complete_train_ride_4_minutes.ogg"], ["Departing engine", "aradlaw", "Public domain", "Steam_engine.ogg"], ["Railroad crossing", "VincentLR", "CC BY-SA 4.0", "Il_segnale_acustico_di_un_passaggio_a_livello_automatico.wav"],
+  ["Whistle", "Glaneur de sons", "CC BY 3.0", "Train_sounds_from_Iowa_-_Glaneur_de_sons.ogg"],
+  ["Steam", "Work With Sounds / Technical Museum of Slovenia", "CC BY 4.0", "WWS_SteamlocomotiveS06-018Steamrelease.ogg"]];
+const LICENSES = { "CC BY 4.0": "https://creativecommons.org/licenses/by/4.0/", "CC BY-SA 4.0": "https://creativecommons.org/licenses/by-sa/4.0/", "CC BY 3.0": "https://creativecommons.org/licenses/by/3.0/" };
+const soundCredits = () => h("details", { class: "rules" }, h("summary", {}, "Sound credits"),
+  h("p", { class: "muted" }, "Real recordings from Wikimedia Commons, shortened and adjusted for this game. Each clip keeps the license of its recording."),
+  h("ul", { class: "credits" }, SOUND_CREDITS.map(([what, who, license, file]) => h("li", {}, h("a", { href: "https://commons.wikimedia.org/wiki/File:" + file, target: "_blank", rel: "noopener" }, what), `: ${who}, `,
+    LICENSES[license] ? h("a", { href: LICENSES[license], target: "_blank", rel: "noopener" }, license) : license.toLowerCase()))));
 
 /* ---------- a steady hand ---------- */
 // Every update redraws the page, which would swallow a click between press and release, or stop a scroll.
 // So updates wait until the finger or mouse button is up and any scrolling has settled, but not for long.
-const press = { ids: new Set(), at: 0, fresh: false, scrolled: 0, flung: 0, touch: false, swiped: false };
+const press = { ids: new Set(), at: 0, fresh: false, scrolled: 0, flung: 0, turning: 0, touch: false, swiped: false };
 addEventListener("pointerdown", e => { press.at = Date.now(); press.ids.add(e.pointerId); press.fresh = true; press.touch = false; }, true);
 for (const type of ["pointerup", "pointercancel"]) addEventListener(type, e => press.ids.delete(e.pointerId), true);
 // Scrolling by touch cancels the pointer, so follow the finger itself as well.
@@ -106,7 +156,7 @@ addEventListener("touchstart", e => {
 }, { capture: true, passive: true });
 addEventListener("touchmove", () => { press.swiped = true; }, { capture: true, passive: true });
 addEventListener("scroll", () => { press.scrolled = Date.now(); }, { capture: true, passive: true });
-const pressing = () => (press.ids.size > 0 || press.touch || Date.now() - press.flung < 1500 && Date.now() - press.scrolled < 120) && Date.now() - press.at < 6000;
+const pressing = () => Date.now() < press.turning || (press.ids.size > 0 || press.touch || Date.now() - press.flung < 1500 && Date.now() - press.scrolled < 120) && Date.now() - press.at < 6000;
 async function steady() { while (pressing()) await new Promise(r => setTimeout(r, 40)); }
 
 /* ---------- navigation ---------- */
@@ -152,7 +202,8 @@ function showOverlay(node) {
 let veiled = null;                                       // where the press began: dragging out of a dialog must not close it
 function sheet(...kids) {
   return h("div", { class: "veil", onpointerdown: e => { veiled = e.target; }, onclick: e => { if (e.target === veiled && veiled.classList.contains("veil")) showOverlay(null); } },
-    h("div", { class: "sheet", role: "dialog", "aria-modal": "true" }, ...kids));
+    h("div", { class: "sheet", role: "dialog", "aria-modal": "true" },
+      h("div", { class: "shut" }, h("button", { id: "shut", type: "button", "aria-label": "Close", html: ICONS.close, onclick: () => showOverlay(null) })), ...kids));
 }
 // Ask before doing something that matters, on a proper sign rather than a browser pop-up.
 function ask(title, text, yes, fn, no = "Never mind") {
@@ -178,6 +229,7 @@ function route(keepPlace) {
     toast("That invite link is incomplete. Ask for the 5-letter code.");
     history.replaceState(null, "", "#/");
   }
+  hushTrain();
   polling = null; G = null; order = []; selected = null; yardScroll = {}; seenRound = resultsDue = resultsSeen = ""; allTrains = false;
   document.title = "Mexican Train";
   showOverlay(null);
@@ -339,6 +391,7 @@ function helpSheet() {
     part("Doubles", "Play a double and you go again to cover it. If you can't, the next player has to, and nobody can play anywhere else until it's covered."),
     part("Good to know", h("dl", {}, [["Boneyard", "The face-down dominoes left to draw from."], ["Stop", "One round. Each stop has a new engine, usually one lower than the last."], ["Blocked round", "Nobody can move and the boneyard is empty, so everyone scores what they hold."]].map(([t, d]) => [h("dt", {}, t), h("dd", {}, d)])),
       "House rules can change many of these. In a game, they're listed in the menu."),
+    soundCredits(),
     h("div", { class: "foot" }, closeBtn("Got it")));
 }
 
@@ -454,10 +507,10 @@ function scoreTable(players, isYou) {
 
 /* ---------- rules ---------- */
 const RULES = [
-  ["maxPip", "Domino set", "", [[6, "Double-6 (2–4 players)"], [9, "Double-9 (2–6)"], [12, "Double-12 (2–8)"], [15, "Double-15 (2–10)"]]],
+  ["maxPip", "Domino set", "", [[6, "Double-6 (2–3 players)"], [9, "Double-9 (2–5)"], [12, "Double-12 (2–7)"], [15, "Double-15 (2–9)"]]],
   ["rounds", "Length", "Each round starts from the next lower double", [[0, "Every double"], [1, "1 round"], [3, "3 rounds"], [5, "5 rounds"], [7, "7 rounds"], [10, "10 rounds"]]],
   ["mexicanOpens", "Mexican Train opens", "When anyone may start playing on it", [["start", "Right away, even in round 1"], ["lap", "After everyone's first turn"], ["round2", "From round 2 on"]]],
-  ["noSplits", "No splits", "Off: a covered double can take a second branch, forking the train in two"],
+  ["splits", "Splits", "Where a covered double can take a second branch, forking the train in two", [["none", "Not allowed"], ["mexican", "Mexican Train only"], ["all", "Every train"]]],
   ["longFirstTurn", "Long first turn", "Lay as many tiles as you can when you start your own train"],
   ["ownTrainFirst", "Own train first", "You must start your own train before playing anywhere else"],
   ["coverDoubles", "Doubles must be covered", "Nobody can play elsewhere until an open double is covered"],
@@ -577,14 +630,20 @@ function savedOrder() {
   return round === G.round ? tiles.map(([t, flip, run]) => ({ t, flip: !!flip, run: !!run })) : [];
 }
 
+// On the shared screen, an engine lets off steam for all to see and hear when its player has to draw.
+const VENTING = 2500;
+let vented = {};                                         // seat -> when
+const venting = i => Date.now() - vented[i] < VENTING;
+
 function receive(next) {
   const prev = G;
   G = next;
+  for (const p of G.players) paintShop(p.color);
   if (G.canPass && !(prev && prev.canPass)) passSince = Date.now();
   // Keep the player's own tile order, adding new tiles at the end.
   const held = new Set(G.hand);
   const fresh = !prev || prev.round !== G.round || prev.status === "lobby";
-  if (fresh) { yardScroll = {}; selected = null; allTrains = false; }
+  if (fresh) { hushTrain(); vented = {}; yardScroll = {}; selected = null; allTrains = false; }
   order = (fresh ? savedOrder() : order).filter(o => held.has(o.t));
   const known = new Set(order.map(o => o.t));
   const added = G.hand.filter(t => !known.has(t));
@@ -598,7 +657,15 @@ function receive(next) {
   if (G.status === "lobby") return renderLobby();
   const mine = G.turn === G.you && G.status === "playing";
   const wasMine = prev && prev.turn === prev.you && prev.status === "playing";
-  if (prev && JSON.stringify(prev.lastPlay) !== JSON.stringify(G.lastPlay) && G.lastPlay && !pocket) clunk();
+  if (prev && prev.round === G.round && prev.status === "playing" && !pocket) {
+    const played = JSON.stringify(prev.lastPlay) !== JSON.stringify(G.lastPlay), over = G.status !== "playing" || prev.turnNo !== G.turnNo;
+    const drew = bigScreen ? G.players.flatMap((p, i) => p.count > prev.players[i].count ? [i] : []) : [];
+    for (const i of drew) vented[i] = Date.now();
+    if (drew.length) hiss();
+    // One tile left: whoever just played, or anyone else if several moves arrived together.
+    if (G.status === "playing" && played && G.players.some((p, i) => p.count === 1 && (i === prev.turn || prev.players[i].count !== 1))) crossing();
+    else if (over) { if (drew.length) setTimeout(turnSound, 750); else turnSound(); } else if (played) clunk();
+  }
   if (mine && !wasMine) { whistle(); buzz(); }
   if (mine && wasMine && added.length === 1 && !fresh && spots(added[0]).length) selected = added[0];      // offer the tile just drawn
   document.title = mine ? "● Your turn · Mexican Train" : "Mexican Train";
@@ -721,13 +788,24 @@ function tapTile(e, t) {
 function flipTile() {
   const o = order.find(x => x.t === lastTap.t);
   o.flip = !o.flip;
-  o.spun = Date.now();
   order.forEach(x => { x.run = false; });
   selected = lastTap.before;
   lastTap = null;
   hideToast();
   saveOrder();
-  renderTable();
+  turnOver(o);
+}
+// Turn the domino where it lies. Only once it has come to rest is it put down or raised, and the page redrawn.
+const TURN = 260;
+function turnOver(o) {
+  const btn = document.getElementById("tile-" + o.t);
+  if (!btn || stillness.matches) return renderTable();
+  press.turning = Date.now() + TURN + 150;
+  btn.classList.add("turning");
+  btn.replaceChildren(handFace(o));
+  btn.firstChild.firstChild.animate([{ rotate: "180deg" }, { rotate: "0deg" }], { duration: TURN, easing: "ease-in-out" });
+  setTimeout(() => { if (btn.isConnected) btn.classList.toggle("sel", selected === o.t); }, TURN);
+  setTimeout(() => { if (btn.isConnected && lifted == null) renderTable(); }, TURN + 140);
 }
 // Selecting can move the hand, putting some other button under the second tap. It must not be pressed.
 addEventListener("click", e => {
@@ -741,7 +819,8 @@ function statusText() {
   const who = G.players[G.turn];
   if (G.status === "finished") return "End of the line";
   if (G.status === "roundEnd") return G.roundWinner == null ? "Round blocked" : `${G.roundWinner === G.you ? "You win" : G.players[G.roundWinner].name + " wins"} the round`;
-  if (G.turn !== G.you) return `${who.name} is playing` + (G.doubles.length ? ` · cover the ${doubleValue()}` : "");
+  if (G.turn !== G.you && G.big && !bigScreen) return plural((G.you - G.turn + G.players.length) % G.players.length, "turn") + " till you play";
+  if (G.turn !== G.you) return (bigScreen ? `All aboard: ${who.name}` : `${who.name} is playing`) + (G.doubles.length ? ` · cover the ${doubleValue()}` : "");
   if (G.doubles.length && (G.legal.length || !G.rules.showMoves)) return `Your turn: cover the double ${doubleValue()}`;
   if (allTrains) return "Your turn: go back to your dominoes";
   if (G.canStop) return "Keep going on your train, or stop here";
@@ -752,13 +831,15 @@ function statusText() {
   return G.canDraw ? "Nothing fits: draw a tile" : "Your turn";
 }
 
+// Whether the doubles on a train may take a second branch.
+const splits = i => G.rules.splits === "all" || G.rules.splits === "mexican" && i === G.players.length;
 function trackRow(i) {
   const train = G.trains[i], mex = i === G.players.length, p = G.players[i];
   const open = mex ? G.mexicanOpen : train.open;          // open to the other players
   const moves = selected == null || G.big && !bigScreen ? [] : spots(selected).filter(m => m[1] === i);
   const kids = {};
   train.nodes.forEach((n, k) => (kids[n.parent] = kids[n.parent] || []).push(k));
-  const split = !G.rules.noSplits;
+  const split = splits(i);
 
   const need = (node, value) => {
     const move = moves.find(m => m[2] === node);
@@ -800,7 +881,7 @@ function trackRow(i) {
   const leaving = departing(i);
   const row = h("section", {
     class: "track" + (leaving ? " departing" : "") + (i === G.turn && G.status === "playing" ? " active" : "") + (moves.length ? " can" : "") + (mex ? " mexican" : ""), "data-train": i,
-    style: `--c:${mex ? MEXICAN_COLOR : colorOf(i)}`,
+    style: `--c:${mex ? MEXICAN_COLOR : colorOf(i)};${carPaint(mex ? MEXICAN_COLOR : colorOf(i), mex)}`,
     "aria-label": trainName(i), onclick: () => { if (moves.length === 1) playMove(moves[0]); },
   },
     h("div", { class: "plate" }, h("b", {}, trainName(i)),
@@ -812,13 +893,16 @@ function trackRow(i) {
       p && p.bank != null && h("span", { class: "tag bank" + (p.bank < 30 ? " warn" : ""), "data-bank": i }, "⏱ " + mmss(p.bank)),
       p && p.auto && h("span", { class: "tag" }, "on autopilot"),
       away && (!bigScreen || G.isHost) && h("button", { class: "btn small brass away", onclick: e => { e.stopPropagation(); guard(() => act("autopilot", { seat: i }))(); } }, "Away: let computer play")),
-    h("div", { class: "line" }, art(signalArt(open || leaving), "post"), h("div", { class: "run" }, h("div", { class: "on-rail" }, art(locoArt(mex ? MEXICAN_COLOR : colorOf(i), G.engine, mex))),
-      kids[-1] ? chain(kids[-1][0]) : [need(-1, G.engine), railEnd()], h("div", { class: "land" }))));
+    mex && G.boneyard > 0 && h("div", { class: "flags", role: "img", "aria-label": `${plural(G.boneyard, "tile")} left in the boneyard`, style: `--n:${G.boneyard}` }),
+    h("div", { class: "line" }, art(signalArt(open || leaving), "post"), h("div", { class: "run" }, h("div", { class: "on-rail" }, art(locoArt(mex ? MEXICAN_COLOR : colorOf(i), G.engine, mex, venting(i) ? Date.now() - vented[i] : null))),
+      kids[-1] ? chain(kids[-1][0]) : [need(-1, G.engine), railEnd()], h("div", { class: "land" }))),
+    h("i", { class: "bumper left" }), h("i", { class: "bumper right" }));
   return row;
 }
 
 const ICONS = {
   share: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 15V3M8 6.500 12 2.500l4 4M8 10H5v11h14V10h-3"/></svg>',
+  close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   add: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3.500" y="3.500" width="17" height="17" rx="4"/><path d="M12 8v8M8 12h8"/></svg>',
   dots: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>',
   full: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>',
@@ -826,16 +910,37 @@ const ICONS = {
   menu: '<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><path d="M3 6h18M3 12h18M3 18h18"/></svg>',
 };
 
+const handFace = o => art(o.flip ? tileArt(hi(o.t), lo(o.t), false, numbers) : tileArt(lo(o.t), hi(o.t), false, numbers));
+// The tile under the mouse, remembered so that it doesn't bob each time the page is redrawn.
+// Phones pretend that a mouse stays where you last tapped, so only a real one counts, and not just after a touch.
+let hovered = null, touchedAt = 0;
+const realMouse = matchMedia("(any-hover:hover) and (any-pointer:fine)");
+function hoverOver(e) {
+  const b = e.pointerType === "mouse" && realMouse.matches && Date.now() - touchedAt > 1000 && e.target.closest && e.target.closest("[data-tile]");
+  hovered = b ? +b.dataset.tile : null;
+  document.querySelectorAll(".hand .hover").forEach(x => { if (x !== b) x.classList.remove("hover"); });
+  if (b) b.classList.add("hover");
+}
+addEventListener("pointerover", hoverOver);
+for (const type of ["pointerdown", "pointerup", "pointercancel"]) addEventListener(type, e => { if (e.pointerType !== "mouse") { touchedAt = Date.now(); hoverOver({}); } }, true);
+document.documentElement.addEventListener("pointerleave", () => hoverOver({}));
+// Whether the hand fits without scrolling, going by where tiles lie. One that is turning or raised sticks out for a moment.
+function handFits(hand) {
+  const first = hand.firstElementChild, last = hand.lastElementChild;
+  if (!first) return true;
+  const css = getComputedStyle(hand), below = parseFloat(getComputedStyle(last).marginBottom) || 0;
+  return last.offsetTop + last.offsetHeight + below - first.offsetTop + parseFloat(css.paddingTop) + parseFloat(css.paddingBottom) <= hand.clientHeight + 1;
+}
 function handView(size) {
   const mine = G.turn === G.you && G.status === "playing", hints = G.rules.showMoves, playable = new Set(hints ? G.legal.map(m => m[0]) : []);
   return h("div", { class: "hand" + (mine ? " turn" : ""), style: `--h:${size}px`, "aria-label": "Your tiles" }, order.map(o =>
     h("button", {
       id: "tile-" + o.t, "data-tile": o.t, "aria-pressed": String(selected === o.t), "aria-label": `${lo(o.t)} ${hi(o.t)}${playable.has(o.t) ? ", playable" : ""}`,
-      class: [selected === o.t && "sel", hints && mine && (playable.has(o.t) ? "ok" : "dud"), o.run && "linked", lifted === o.t && "lift", Date.now() - o.drawn < 2400 && "drawn", Date.now() - o.spun < 300 && "spun"].filter(Boolean).join(" "),
+      class: [selected === o.t && "sel", hints && mine && (playable.has(o.t) ? "ok" : "dud"), o.run && "linked", lifted === o.t && "lift", hovered === o.t && "hover", Date.now() - o.drawn < 2400 && "drawn"].filter(Boolean).join(" "),
       onclick: e => { if (e.detail === 0) pickTile(o.t, true); },                // keyboard; pointers go through startDrag
       onpointerdown: e => startDrag(e, o),
-      style: `--since:${Date.now() - (o.drawn || 0)}ms;--spin:${Date.now() - (o.spun || 0)}ms`,
-    }, art(o.flip ? tileArt(hi(o.t), lo(o.t), false, numbers) : tileArt(lo(o.t), hi(o.t), false, numbers)))));
+      style: `--since:${Date.now() - (o.drawn || 0)}ms`,
+    }, handFace(o))));
 }
 let passSince = 0;                                       // Pass can appear right where Draw was, under a second tap
 function turnButtons() {
@@ -858,6 +963,7 @@ function fitScreen() {
     yard.style.gridTemplateColumns = `repeat(${cols},minmax(0,1fr))`;
     yard.style.setProperty("--s", s + "px"); yard.style.setProperty("--u", s + "px");
     rows.forEach((r, i) => { r.style.gridColumn = r.classList.contains("departing") && i % cols ? "1/-1" : ""; });
+    endTracks();
     const box = rows.map(r => r.getBoundingClientRect());
     return Math.max(...box.map(b => b.bottom)) - Math.min(...box.map(b => b.top)) + s * .5;
   };
@@ -885,13 +991,13 @@ function fitScreen() {
 // The numbers a train can be continued with: usually one, more once it has split.
 function endsOf(i) {
   const nodes = G.trains[i].nodes, kids = nodes.map((_, k) => nodes.filter(n => n.parent === k).length);
-  const ends = nodes.filter((n, k) => !kids[k] || !G.rules.noSplits && kids[k] === 1 && dbl(n.tile)).map(n => n.out);
+  const ends = nodes.filter((n, k) => !kids[k] || splits(i) && kids[k] === 1 && dbl(n.tile)).map(n => n.out);
   return nodes.length ? [...new Set(ends)] : [G.engine];
 }
 // The same places as node numbers, from the top track down.
 function endsInOrder(i) {
   const nodes = G.trains[i].nodes, kids = k => nodes.flatMap((n, j) => n.parent === k ? [j] : []);
-  const walk = k => { const next = kids(k); return !next.length ? [k] : [...next.flatMap(walk), ...(!G.rules.noSplits && next.length === 1 && k >= 0 && dbl(nodes[k].tile) ? [k] : [])]; };
+  const walk = k => { const next = kids(k); return !next.length ? [k] : [...next.flatMap(walk), ...(splits(i) && next.length === 1 && k >= 0 && dbl(nodes[k].tile) ? [k] : [])]; };
   return walk(-1);
 }
 const fadeChoices = () => { const c = $(".choices"); if (c) c.classList.toggle("more", c.scrollTop + c.clientHeight < c.scrollHeight - 4); };
@@ -971,14 +1077,41 @@ function renderPocket() {
   const hand = $(".hand");                               // as large as will fit without scrolling
   for (let size = 92; size >= 26; size -= 2) {
     hand.style.setProperty("--h", size + "px");
-    if (hand.scrollHeight <= hand.clientHeight + 1) break;
+    if (handFits(hand)) break;
   }
+  hand.classList.toggle("full", !handFits(hand));
   restScroll();
   tickClock();
 }
 
-/* The ground, scenery and bunting belong to the strip that scrolls, so a long train takes its
+/* The ground and scenery belong to the strip that scrolls, so a long train takes its
    surroundings along. The ground lines up with the yard's, and its edges fade into it. */
+// Where a line stops beside another train, rather than running off the screen, it ends at a bumper.
+function endTracks() {
+  const yard = $(".yard"), box = yard.getBoundingClientRect(), from = box.left, to = from + yard.clientWidth;
+  for (const row of yard.children) {
+    const at = row.getBoundingClientRect();
+    row.classList.toggle("ends-left", at.left > from + 4);
+    row.classList.toggle("ends-right", at.right < to - 4);
+  }
+}
+// The raised tracks of a switch end at bumpers too, wherever they reach the end of the line.
+function endSidings(row) {
+  const old = [...row.querySelectorAll(".bumper.upper")], line = row.querySelector(".line").getBoundingClientRect(), at = row.getBoundingClientRect();
+  const u = parseFloat(getComputedStyle(row.querySelector(".bumper")).getPropertyValue("--u"));
+  for (const side of ["left", "right"]) {
+    if (!row.classList.contains("ends-" + side)) continue;
+    for (const track of row.querySelectorAll(".siding+.branch")) {
+      const { left, right, bottom } = track.getBoundingClientRect();
+      if (side === "left" ? left > line.left - u * .2 || right < line.left + u : left > line.right - u * .8) continue;
+      const b = old.pop() || row.appendChild(h("i"));
+      b.className = "bumper upper " + side;
+      b.style.bottom = at.bottom - bottom - u * .15 + "px";
+    }
+  }
+  old.forEach(b => b.remove());
+}
+document.addEventListener("scroll", e => { if (e.target.classList && e.target.classList.contains("line") && e.target.querySelector(".fork")) endSidings(e.target.closest(".track")); }, { capture: true, passive: true });
 const SCENERY = ["cactus", "depot", "agave", "tower"];
 function landscape() {
   const yard = $(".yard"), box = yard.getBoundingClientRect(), ground = parseFloat(getComputedStyle(yard).backgroundSize);
@@ -993,6 +1126,16 @@ function landscape() {
     set(row, { plate, foot, left: box.left - at.left, right: at.right - box.left - yard.clientWidth, top: box.top - yard.scrollTop - at.top });
     set(land, { w: at.width, x: at.left - left, gx: (yard.clientWidth - ground) / 2 + box.left - left, gy: box.top - yard.scrollTop - at.top });
     row.classList.toggle("long", long);
+    row.querySelectorAll(".bumper:not(.upper)").forEach(b => {          // its patch of ground lines up with the yard's too
+      const wide = parseFloat(getComputedStyle(b, "::before").width) || 0, x = b.classList.contains("left") ? at.left : at.right - wide;
+      set(b, { high: at.height, gx: (yard.clientWidth - ground) / 2 + box.left - x, gy: box.top - yard.scrollTop - at.top });
+    });
+    endSidings(row);
+    const flags = row.querySelector(".flags");           // a flag for each tile in the boneyard, from beside the name to past the edge
+    if (flags) {
+      flags.style.left = row.querySelector(".tag").getBoundingClientRect().right - at.left + 8 + "px";
+      flags.classList.toggle("more", flags.offsetLeft + flags.offsetWidth >= at.width - 1);
+    }
     land.replaceChildren(...Array.from({ length: Math.ceil(wide / at.width) }, (_, k) => (k + 1) * at.width < end && h("i", { class: SCENERY[(n + k) % 4], style: `--k:${k}` })).filter(Boolean));
   });
 }
@@ -1031,11 +1174,13 @@ function renderTable() {
   const shelf = $(".platform"), tiles = $(".hand");
   if (tiles) {                                           // small phones: shrink the hand to fit, beside or under the trains
     const over = q => getComputedStyle(q).overflowY === "auto" && q.scrollHeight > q.clientHeight + 1;
-    for (let u = size - 2; u >= 26 && (over(shelf) || over(tiles)); u -= 2) tiles.style.setProperty("--h", u + "px");
+    for (let u = size - 2; u >= 26 && (over(shelf) || !handFits(tiles)); u -= 2) tiles.style.setProperty("--h", u + "px");
+    tiles.classList.toggle("full", !handFits(tiles));
+    tiles.classList.toggle("scrolls", over(shelf));      // only then does a swipe up or down scroll rather than drag
     restScroll();
   }
   $(".yard").scrollTop = top;
-  if (bigScreen) { fitScreen(); fitNumbers(); $(".yard").classList.remove("measuring"); }
+  if (bigScreen) { fitScreen(); fitNumbers(); $(".yard").classList.remove("measuring"); } else endTracks();
   landscape();
   document.querySelectorAll(".track").forEach(t => {
     const l = t.querySelector(".line"), old = yardScroll[t.dataset.train], len = G.trains[t.dataset.train].nodes.length;
@@ -1117,7 +1262,7 @@ function climbPoints(siding, climb) {
   return [...bend.map(([x, y]) => [.45 * u + x, y]), ...bend.reverse().map(([x, y]) => [end * u - x, climb - y])];
 }
 // The gaps in that string of cars are at the switches: true where a car stands clear of the one ahead.
-const gapsIn = (nodes, cut) => cut.map(k => !G.rules.noSplits && nodes[k].parent >= 0 && dbl(nodes[nodes[k].parent].tile));
+const gapsIn = (nodes, cut) => cut.map(k => splits(G.roundWinner) && nodes[k].parent >= 0 && dbl(nodes[nodes[k].parent].tile));
 // When each part of the departure happens, in ms. Phones without the trains use this too, to wait for the end.
 function timetable(nodes) {
   const gaps = gapsIn(nodes, longestCut(nodes)).filter(Boolean).length, joint = Math.min(950, 4200 / Math.max(1, gaps));
@@ -1188,7 +1333,7 @@ function placeTrain() {
   line.scrollLeft += Math.trunc((Math.min(focus, line.scrollWidth - line.clientWidth) - line.scrollLeft) * (since > times.pull ? 1 : .14));
   const coupled = closed.filter(t => t === 1).length;
   if (coupled > departure.coupled) clunk();
-  if (since >= times.pull && !departure.blown && since < times.end) { departure.blown = true; whistle(true); }
+  if (since >= times.pull && !departure.blown && since < times.end) { departure.blown = true; whistle(); chugAway(PULL_TIME / 1000, (since - times.pull) / (PULL_TIME + FAR * 1000)); }
   departure.coupled = coupled;
 }
 function tickClock() {
@@ -1228,10 +1373,42 @@ function arrange() {
 }
 
 /* Tap to select, double-tap to flip, drag onto a train to play, drag within the hand to reorder. */
+// Move a tile to another place in the hand, with the ones between sliding along to make room.
+function shiftTile(t, to) {
+  const hand = $(".hand"), from = order.findIndex(o => o.t === t);
+  if (from < 0 || to < 0 || to === from) return;
+  order.splice(to, 0, ...order.splice(from, 1));
+  const tiles = hand ? [...hand.children] : [], me = tiles[from];
+  if (!me || !tiles[to]) return;
+  const slide = to > from ? tiles.slice(from + 1, to + 1) : tiles.slice(to, from), was = slide.map(b => b.getBoundingClientRect());
+  if (to > from) me.before(...slide); else me.after(...slide);           // the tile under the finger itself is never taken out of the page
+  if (stillness.matches) return;
+  slide.forEach((b, n) => {
+    b.getAnimations().forEach(a => { if (a.id === "slide") a.cancel(); });
+    const now = b.getBoundingClientRect();
+    b.animate([{ translate: `${was[n].left - now.left}px ${was[n].top - now.top}px` }, { translate: "0 0" }], { duration: 170, easing: "ease-out", id: "slide" });
+  });
+}
+// The place in the hand nearest to a point, or -1 away from the hand. Tiles are all one size, so places stay put as tiles move.
+function placeAt(x, y) {
+  const hand = $(".hand");
+  if (!hand || !hand.children.length) return -1;
+  const box = hand.getBoundingClientRect(), edge = 24;
+  if (x < box.left - edge || x > box.right + edge || y < box.top - 4 || y > box.bottom + edge) return -1;
+  const o = hand.offsetParent === hand.children[0].offsetParent ? { x: hand.offsetLeft, y: hand.offsetTop } : { x: 0, y: 0 };
+  const px = x - box.left - hand.clientLeft + hand.scrollLeft + o.x, py = y - box.top - hand.clientTop + hand.scrollTop + o.y;
+  let best = -1, near = Infinity;
+  [...hand.children].forEach((b, n) => {
+    const dx = b.offsetLeft + b.offsetWidth / 2 - px, dy = b.offsetTop + b.offsetHeight / 2 - py, d = dx * dx + dy * dy;
+    if (d < near) { near = d; best = n; }
+  });
+  return best;
+}
 let lifted = null;                                       // the tile being dragged
 function startDrag(e, item) {
   if (e.button) return;
   const btn = e.currentTarget, wide = btn.offsetWidth, face = btn.firstChild, x0 = e.clientX, y0 = e.clientY, id = e.pointerId;
+  const home = order.findIndex(o => o.t === item.t);     // back to here when dragged off the hand
   let ghost = null, over = null;
   const at = ev => document.elementFromPoint(ev.clientX, ev.clientY);
   const move = ev => {
@@ -1248,6 +1425,8 @@ function startDrag(e, item) {
     if (over) over.classList.remove("over");
     const el = at(ev);
     over = el && el.closest(".track");
+    const place = over ? -1 : placeAt(ev.clientX, ev.clientY);
+    shiftTile(item.t, place < 0 ? Math.min(home, order.length - 1) : place);
     if (over && spots(item.t).some(m => m[1] === +over.dataset.train)) over.classList.add("over");
   };
   const end = ev => {
@@ -1257,25 +1436,40 @@ function startDrag(e, item) {
     ghost.remove();
     lifted = null;
     if (ev.type === "pointerup" && G) {
-      const el = at(ev), track = el && el.closest(".track"), other = el && el.closest("[data-tile]");
+      const el = at(ev), track = el && el.closest(".track");
       if (track) {
         const moves = spots(item.t).filter(m => m[1] === +track.dataset.train);
         if (moves.length === 1) return playMove(moves[0]).then(renderTable);
         if (moves.length) selected = item.t;                   // two branches: ask which
         else toast(G.turn === G.you ? "That tile can't go there" : "It's not your turn yet");
-      } else if (other && +other.dataset.tile !== item.t) {
-        const from = order.findIndex(o => o.t === item.t);
-        const to = order.findIndex(o => o.t === +other.dataset.tile);
-        if (from < 0 || to < 0) return renderTable();          // played by the computer meanwhile
-        order.splice(to, 0, ...order.splice(from, 1));
-        order.forEach(o => { o.run = false; });
-        saveOrder();
-      }
-    }
+      } else if (order.findIndex(o => o.t === item.t) !== home) order.forEach(o => { o.run = false; });
+    } else shiftTile(item.t, Math.min(home, order.length - 1));                      // interrupted
+    if (G) saveOrder();
     renderTable();
   };
   addEventListener("pointermove", move); addEventListener("pointerup", end); addEventListener("pointercancel", end);
 }
+
+/* ---------- letting go of a domino ---------- */
+// With a domino selected, a tap on anything but a domino or a place to play it puts it back down.
+const keepsPick = el => el.closest("[data-tile],.choice,.need button,.track.can,#overlay");
+function letGo() {
+  if (aboutTile) hideToast();
+  selected = null;
+  renderTable();
+}
+let tapFrom = null;
+addEventListener("pointerdown", e => { tapFrom = e.isPrimary && !e.button ? { x: e.clientX, y: e.clientY, el: e.target } : null; }, true);
+// Bare ground is watched by the pointer, as iPhones send no click for it. Buttons do their own job first.
+addEventListener("pointerup", e => {
+  const from = tapFrom;
+  tapFrom = null;
+  if (!from || selected == null || !G || overlay || Math.hypot(e.clientX - from.x, e.clientY - from.y) > 9 || tapsAgain(e)) return;
+  if (!keepsPick(from.el) && !from.el.closest("button,a,input,select,label,summary")) letGo();
+});
+let pickBefore = null;                                   // drawing may select the new domino, which must stay up
+addEventListener("click", () => { pickBefore = selected; }, true);
+addEventListener("click", e => { if (selected != null && selected === pickBefore && G && e.target.closest("button") && !keepsPick(e.target)) letGo(); });
 
 /* ---------- sheets ---------- */
 const closeBtn = label => h("button", { id: "close", class: "btn plain", onclick: () => showOverlay(null) }, label || "Close");
@@ -1285,7 +1479,7 @@ function menuSheet() {
   const toggle = (id, label, on, set) => h("div", { class: "rule" }, h("label", { for: id }, label), h("input", { id, type: "checkbox", class: "switch", checked: on, onchange: e => set(e.target.checked) }));
   return sheet(h("h2", {}, solo ? "Your game" : "Game " + G.code),
     toggle("opt-num", "Show numbers instead of dots", numbers, v => { numbers = v; saved.set("numbers", v ? "1" : "0"); renderTable(); }),
-    toggle("opt-snd", "Sounds", !muted, v => { muted = !v; saved.set("muted", v ? "0" : "1"); if (v) whistle(); }),
+    toggle("opt-snd", "Sounds", !muted, v => { muted = !v; saved.set("muted", v ? "0" : "1"); if (v) whistle(); else hushTrain(); }),
     canBuzz && !bigScreen && toggle("opt-buzz", "Vibrate on your turn", buzzes, v => { buzzes = v; saved.set("buzz", v ? "1" : "0"); if (v) buzz(); }),
     !bigScreen && h("h3", {}, "Your train color"),
     !bigScreen && colorPicker(c => { G.players[G.you].color = c; renderTable(); showOverlay(menuSheet()); }),
@@ -1324,7 +1518,8 @@ function roundSheet() {
 
 /* ---------- start ---------- */
 // Fetch the artwork early so nothing pops in.
-const early = ["car", "car2", "tile", "pips", "track", "ground", "planks", "stop", "clear", "puff", "loco10"].map(n => { const i = new Image(); i.src = `fx-${n}.webp`; return i; });
+const early = ["carflat10", "cartall10", "tile", "pips", "track", "ground", "planks", "stop", "clear", "puff", "loco10", "endleft", "endright"].map(n => { const i = new Image(); i.src = `fx-${n}.webp`; return i; });
+const paintShop = c => { for (const n of ["carflat" + c, "cartall" + c]) if (!early.some(i => i.src.endsWith(`fx-${n}.webp`))) { const i = new Image(); i.src = `fx-${n}.webp`; early.push(i); } };
 addEventListener("hashchange", () => route());
 addEventListener("resize", () => { if (G && G.status !== "lobby") renderTable(); });
 // Keep a copy of the page on this device. Browsers only allow it over https or on the PC itself.

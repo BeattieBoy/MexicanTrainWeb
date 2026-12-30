@@ -16,11 +16,11 @@ def load(name):
     return np.asarray(Image.open(os.path.join(SRC, name + ".png")).convert("RGBA")).astype(np.float32) / 255
 
 
-def save(name, a, quality=86, size=None):
+def save(name, a, quality=86, size=None, path=None):
     im = Image.fromarray((np.clip(a, 0, 1) * 255 + .5).astype(np.uint8))
     if size:
         im = im.resize(size, Image.LANCZOS)
-    path = os.path.join(WEB, "fx-" + name + ".webp")
+    path = path or os.path.join(WEB, "fx-" + name + ".webp")
     im.save(path, quality=quality, method=6, alpha_quality=92)
     print("%-10s %4dx%-4d %4d KB" % (name, *im.size, os.path.getsize(path) // 1024))
 
@@ -50,8 +50,15 @@ def sprite(name, fade=10):
 
 for n in range(11):
     save("loco%d" % n, sprite("loco%d" % n))
-for n in ("car", "car2", "tile", "tileflat", "stop", "clear", "cactus", "agave", "tower", "depot"):
+for n in ("tile", "tileflat", "stop", "clear", "cactus", "agave", "tower", "depot"):
     save(n, sprite(n))
+for n, side in (("endright", 0), ("endleft", -1)):   # the end of a line fades into the track it belongs to
+    a = sprite(n)
+    fade_in = np.clip((np.arange(a.shape[1]) - 6) / 34, 0, 1)
+    a[..., 3] *= fade_in if side == 0 else fade_in[::-1]
+    save(n, a)
+for n in ("car", "car2"):                           # paint.py makes one of each per train from these
+    save(n, sprite(n), 95, path=os.path.join(os.path.dirname(os.path.abspath(__file__)), n + ".webp"))
 for n in ("siding1", "siding2", "siding3"):
     save(n, sprite(n, 0), 80)
 save("track", sprite("track", 0), 84)

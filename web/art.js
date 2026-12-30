@@ -16,7 +16,12 @@ const carArt = (a, b, numbers) => halfArt(a, a !== b, false, numbers) + halfArt(
 
 const tileArt = (a, b, flat, numbers) => `<span class="tile ftile ${flat ? "flat" : "up"}">${halfArt(a, flat, false, numbers)}${halfArt(b, flat, true, numbers)}</span>`;
 
-const locoArt = (color, plate, mexican) => `<span class="loco floco" style="background-image:url(fx-loco${mexican ? 10 : TRAIN_COLORS.indexOf(color)}.webp)"><i class="puff"></i><i class="puff"></i><i class="puff"></i><b>${plate}</b></span>`;
+// The pictures of a train's cars, painted to match its locomotive (see artwork/paint.py).
+const carPaint = (color, mexican) => { const n = mexican ? 10 : TRAIN_COLORS.indexOf(color); return `--car:url(fx-carflat${n}.webp);--tall:url(fx-cartall${n}.webp)`; };
+// Steam from the cylinders, low down by the front wheels: [when, how far along, how far up, size]
+const STEAM = Array.from({ length: 18 }, (_, k) => { const r = n => (Math.sin(k * 12.9898 + n * 78.233) * 43758.5453 % 1 + 1) % 1; return [k * 44, (k % 5 < 3 ? -1 : 1) * (.1 + 1.5 * r(1)), -.15 - 1.05 * r(2), 1 + .8 * r(3)]; });
+const ventArt = since => `<i class="vent">${STEAM.map(([at, x, y, size]) => `<i style="--at:${at - since}ms;--x:${x.toFixed(2)};--y:${y.toFixed(2)};--z:${size.toFixed(2)}"></i>`).join("")}</i>`;
+const locoArt = (color, plate, mexican, since) => `<span class="loco floco" style="background-image:url(fx-loco${mexican ? 10 : TRAIN_COLORS.indexOf(color)}.webp)"><i class="puff"></i><i class="puff"></i><i class="puff"></i><b>${plate}</b>${since == null ? "" : ventArt(since)}</span>`;
 
 // A railway semaphore, as tall as a locomotive: arm level is stop, arm dropped is clear.
 const signalArt = open => `<span class="signal fsignal ${open ? "clear" : "stop"}"></span>`;

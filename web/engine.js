@@ -3,14 +3,14 @@
    line for line, down to the field names: change both together. tests/test_engine.py plays the
    same games through each and compares every step. */
 const Engine = (() => {
-  const COLORS = 10, SETS = { 6: 4, 9: 6, 12: 8, 15: 10 }, OVERTIME = 10;
+  const COLORS = 10, SETS = { 6: 3, 9: 5, 12: 7, 15: 9 }, OVERTIME = 10;
   const DEFAULT_RULES = {
-    maxPip: 12, rounds: 0, handSize: 0, noSplits: true, mexicanOpens: "lap", ownTrainFirst: false,
-    longFirstTurn: false, coverDoubles: true, chainDoubles: false, finishOnDouble: true, mustPlay: true,
+    maxPip: 12, rounds: 0, handSize: 0, splits: "none", mexicanOpens: "lap", ownTrainFirst: false,
+    longFirstTurn: false, coverDoubles: true, chainDoubles: false, finishOnDouble: false, mustPlay: true,
     drawUntil: false, showMoves: false, autoArrange: false, doubleBlank: 0, clock: "none", turnSeconds: 60, gameMinutes: 10,
   };
   const CHOICES = {
-    maxPip: [6, 9, 12, 15], mexicanOpens: ["start", "lap", "round2"], doubleBlank: [0, 25, 50], clock: ["none", "turn", "game"],
+    maxPip: [6, 9, 12, 15], splits: ["none", "mexican", "all"], mexicanOpens: ["start", "lap", "round2"], doubleBlank: [0, 25, 50], clock: ["none", "turn", "game"],
     turnSeconds: [15, 30, 60, 90, 120], gameMinutes: [3, 5, 10, 15, 20, 30, 45],
   };
   const HANDS = {
@@ -35,6 +35,7 @@ const Engine = (() => {
 
   function cleanRules(raw) {
     const rules = { ...DEFAULT_RULES };
+    if (raw && typeof raw === "object" && "noSplits" in raw && !("splits" in raw)) raw = { ...raw, splits: raw.noSplits === false ? "all" : "none" };   // saved by an earlier version
     for (const [key, standard] of Object.entries(DEFAULT_RULES)) {
       if (!raw || typeof raw !== "object" || !(key in raw)) continue;
       const value = raw[key];
@@ -56,7 +57,7 @@ const Engine = (() => {
       });
       this.turn_at = this.updated = this.clock_at = env.now();
     }
-    static from(data) { return Object.assign(new Game(data.code, data.host, data.rules), data); }
+    static from(data) { return Object.assign(new Game(data.code, data.host, data.rules), data, { rules: cleanRules(data.rules) }); }
 
     /* ---- lobby ---- */
     touch() { this.version++; this.updated = env.now(); }
@@ -94,7 +95,7 @@ const Engine = (() => {
     removePlayer(pid) { this.players = this.players.filter(p => p.id !== pid); this.touch(); }
     setRules(raw) {
       const rules = cleanRules(raw);
-      if (this.players.length > SETS[rules.maxPip]) throw new RuleError(`Too many players for a double-${rules.maxPip} set`);
+      if (this.players.length > SETS[rules.maxPip]) throw new RuleError(`A double-${rules.maxPip} set takes ${SETS[rules.maxPip]} players and the Mexican Train. Remove ${this.players.length - SETS[rules.maxPip]} first.`);
       this.rules = rules;
       this.touch();
     }
@@ -159,12 +160,13 @@ const Engine = (() => {
     }
 
     /* ---- what is legal ---- */
+    splits(ti) { return this.rules.splits === "all" || this.rules.splits === "mexican" && ti === this.mexican; }
     openEnds(ti) {
       const nodes = this.trains[ti].nodes;
       if (!nodes.length) return [[-1, this.engine]];
       const kids = nodes.map(() => 0);
       for (const n of nodes) if (n.parent >= 0) kids[n.parent]++;
-      return nodes.flatMap((n, i) => kids[i] === 0 || !this.rules.noSplits && kids[i] === 1 && isDouble(n.tile) ? [[i, n.out]] : []);
+      return nodes.flatMap((n, i) => kids[i] === 0 || this.splits(ti) && kids[i] === 1 && isDouble(n.tile) ? [[i, n.out]] : []);
     }
     mexicanOpen() {
       const mode = this.rules.mexicanOpens;

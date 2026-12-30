@@ -103,6 +103,15 @@ def siding(k):
     shoot(out("siding%d" % k), -.2, long + .4, -.6, rise + .62, PX)
 
 
+def buffers():
+    """The ends of a line beside another train. The track runs on under the page's own strip and fades into it."""
+    for name, d in (("endright", 1), ("endleft", -1)):
+        start()
+        buffer_stop(d)
+        catcher()
+        shoot(out(name), *((-.7, 1.55) if d > 0 else (-1.55, .7)), -.6, 1.9, PX)
+
+
 def signals():
     for name, clear in (("stop", False), ("clear", True)):
         start()

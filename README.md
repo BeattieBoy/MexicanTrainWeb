@@ -88,15 +88,15 @@ The host sets these before the game starts.
 
 | Rule | Default |
 | --- | --- |
-| Domino set: double-6, 9, 12 or 15 | Double-12 |
+| Domino set: double-6 (up to 3 players), 9 (5), 12 (7) or 15 (9). The Mexican Train counts as one more | Double-12 |
 | Length: every double, or 1 to 10 rounds | Every double |
 | Mexican Train opens: right away / after everyone's first turn / from round 2 | After everyone's first turn |
-| No splits. Off: a covered double can take a second branch, forking the train | On |
+| Splits: a covered double can take a second branch, forking the train. Not allowed / Mexican Train only / every train | Not allowed |
 | Long first turn: lay as many tiles as you can when starting your train | Off |
 | Own train first: start yours before playing elsewhere | Off |
 | Doubles must be covered before anyone plays elsewhere | On |
 | Several doubles in one turn | Off |
-| Can go out on a double. Off: you must cover it first, unless the boneyard is empty | On |
+| Can go out on a double. Off: you must cover it first, unless the boneyard is empty | Off |
 | Must play if you can. Off: you may draw instead, then pass | On |
 | Draw until you can play | Off |
 | Show available moves: highlight the dominoes in your hand that can be played | Off |
@@ -121,6 +121,19 @@ closed the page, anyone still in it can, and in the lobby anyone can start witho
 
 The artwork is all in `web/` (about 2 MB), so it travels with the project. The locomotives, wagons, track and scenery are 3D models rendered to images. `artwork/`
 has the source; you only need it to change the artwork.
+
+## Sounds
+
+Short clips of real recordings from Wikimedia Commons, trimmed, filtered and set to one volume for
+this game. The same credits are in the game, at the end of How to play.
+
+| File | From | By | License |
+| --- | --- | --- | --- |
+| `snd-rails.mp3` | [Complete train ride](https://commons.wikimedia.org/wiki/File:Complete_train_ride_4_minutes.ogg) | stephan | Public domain |
+| `snd-crossing.mp3` | [Level crossing bell](https://commons.wikimedia.org/wiki/File:Il_segnale_acustico_di_un_passaggio_a_livello_automatico.wav) | VincentLR | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), and so is this clip |
+| `snd-depart.mp3` | [Steam engine](https://commons.wikimedia.org/wiki/File:Steam_engine.ogg) | aradlaw | Public domain |
+| `snd-steam.mp3` | [Steam release, locomotive 06-018](https://commons.wikimedia.org/wiki/File:WWS_SteamlocomotiveS06-018Steamrelease.ogg) | Work With Sounds / Technical Museum of Slovenia | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `snd-whistle.mp3` | [Train sounds from Iowa](https://commons.wikimedia.org/wiki/File:Train_sounds_from_Iowa_-_Glaneur_de_sons.ogg) | Glaneur de sons | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 
 ## Code
 
