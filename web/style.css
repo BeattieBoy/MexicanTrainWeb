@@ -111,6 +111,8 @@ td .left{margin-left:auto}
 .head .fact b{color:var(--brass);font-size:17px}
 .head .fact span{color:var(--mist)}
 .icon{background:none;border:0;min-width:40px;min-height:40px;padding:8px;color:var(--paper);border-radius:6px}
+.full{display:none}
+@media (orientation:landscape){:root:not(:fullscreen) .full{display:block}}
 .icon:hover{background:var(--panel)}
 .icon svg{width:22px;height:22px;display:block;margin:auto}
 /* Departure board */
@@ -282,6 +284,9 @@ td .left{margin-left:auto}
 .pocket .platform{flex:1;min-height:0;display:flex;flex-direction:column;border-left:0;overflow:hidden}
 .pocket .hand{flex:1;min-height:0;max-height:none;align-content:center}
 .pocket .acts{justify-content:center;min-height:52px;flex:none}
+/* The number that continues the player's own train */
+.own{display:flex;flex-wrap:wrap;gap:4px 10px;justify-content:center;align-items:center;padding:8px 2px 0;flex:none;color:var(--mist)}
+.own .plate,.own .need{padding:0;min-height:0}
 .choices{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center;min-height:76px;padding:8px 2px;flex:none}
 .choices p{margin:0;text-align:center;color:var(--mist)}
 .choice{min-height:52px;padding:6px 18px;border:2px solid #fff3d6;border-radius:8px;background:linear-gradient(#ffffff3d,#0000 45%,#0000003a),var(--c);color:#fff;font:700 18px/1.15 var(--slab);text-shadow:0 1px 2px #000a;box-shadow:0 0 0 1px #2a140a,0 3px 8px #0008}
@@ -292,9 +297,10 @@ td .left{margin-left:auto}
   .pocket .head,.pocket .status{grid-column:auto}
   .pocket .head{padding-inline:max(8px,env(safe-area-inset-left)) 4px}
   .pocket .status{align-items:center;padding-block:0;order:0}
-  .pocket .platform{grid-column:1/-1;display:grid;grid-template:minmax(0,1fr) auto/minmax(0,1fr) minmax(128px,21%);gap:0 8px;padding-inline:max(6px,env(safe-area-inset-left)) max(6px,env(safe-area-inset-right))}
-  .pocket .hand{grid-area:1/1/3/2}
-  .pocket .choices{grid-area:1/2;flex-direction:column;flex-wrap:nowrap;overflow-y:auto;min-height:0;gap:8px;padding:8px 2px;justify-content:safe center}
+  .pocket .platform{grid-column:1/-1;display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr) minmax(128px,21%);gap:0 8px;padding-inline:max(6px,env(safe-area-inset-left)) max(6px,env(safe-area-inset-right))}
+  .pocket .hand{grid-area:1/1/4/2}
+  .pocket .own{grid-area:1/2}
+  .pocket .choices{grid-area:2/2;flex-direction:column;flex-wrap:nowrap;overflow-y:auto;min-height:0;gap:8px;padding:8px 2px;justify-content:safe center}
   .pocket .choice{width:100%;flex:none}
-  .pocket .acts{grid-area:2/2;min-height:0;padding-bottom:4px}
+  .pocket .acts{grid-area:3/2;min-height:0;padding-bottom:4px}
 }

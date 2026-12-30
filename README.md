@@ -43,7 +43,8 @@ Don't forward the port straight to the internet: passwords would travel unencryp
 
 For a group in one room: on a TV or computer, choose **Big Screen game** on the home page. That
 device shows all the trains, sized to fit the players. Everyone else scans the code with a phone,
-which shows only their own dominoes and which trains they can play on. The screen isn't a player,
+which shows only their own dominoes and the number their own train needs next. Tap a domino to
+choose a train for it. The screen isn't a player,
 and nobody's dominoes appear on it until the round is over.
 
 ## Install it on a phone or tablet
@@ -60,6 +61,12 @@ screen.
 - **iPhone and iPad:** the home screen version keeps its own games, separate from Safari's.
 - **Games with other people** still need `server.py`: open its address in a browser. That page can
   go on a home screen too, but Android only installs it as a real app over HTTPS.
+
+## Full screen
+
+Turning a phone or tablet sideways during a game fills the screen, and turning it upright goes back.
+Browsers that insist on a tap first do it at the next tap, and there is a button in the top bar. Safari on iPhones can't do
+this for web pages; opening the game from the home screen hides its toolbars instead.
 
 ## Accounts
 

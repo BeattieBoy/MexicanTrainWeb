@@ -211,6 +211,9 @@
 .fancy .screen .plate b{font-size:max(12px,calc(var(--s)*.5));padding:.26em .95em}
 .fancy .screen .plate .tag,.fancy .screen .crossing{font-size:max(11px,calc(var(--s)*.4))}
 .screen .mexican .land::before{left:calc(var(--x) + var(--s)*6 + 72px);height:calc(var(--s)*.9);background-size:calc(var(--s)*6.300) calc(var(--s)*.9)}
+.fancy .own{--u:46px;font:600 18px/1 var(--sign);letter-spacing:.03em;color:#ffe6b8;text-shadow:0 1px 3px #000}
+.fancy .own .plate,.fancy .own .need{padding:0}
+@media (max-height:480px) and (orientation:landscape){.fancy .own{--u:38px}}
 .fancy .choice{font-family:var(--sign);font-size:21px;letter-spacing:.04em;text-transform:uppercase}
 .fancy .choice small{font-family:var(--sign);letter-spacing:.02em;text-transform:none;font-size:15px}
 .fancy .choices p{color:#ffe6b8;font-size:17px;text-shadow:0 1px 3px #000}

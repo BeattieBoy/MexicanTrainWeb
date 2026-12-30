@@ -29,7 +29,7 @@ let toastTimer, toastAt = 0;
 
 // A message just below whatever bar is at the top, so it never covers whose turn it is.
 function toast(text, stay) {
-  const t = $("#toast"), bar = $(".table:not(.screen) .status") || $(".table .head");
+  const t = $("#toast"), bar = innerHeight > innerWidth && $(".own") || $(".table:not(.screen) .status") || $(".table .head");
   t.style.top = (bar ? bar.getBoundingClientRect().bottom : 0) + 12 + "px";
   t.textContent = text;
   t.classList.add("show");
@@ -227,6 +227,30 @@ function authPage(mode = "guest", typed) {
         upgrade ? h("button", { type: "button", class: "link", onclick: route }, "Not now") : cover))));
 }
 
+/* ---------- full screen on a phone or tablet held sideways ---------- */
+// Browsers want a tap before going full screen. Chrome makes an exception as the device is really
+// turned; elsewhere the next tap in the game does it. Leaving full screen keeps it off until the
+// next turn, or the button. iPhones can't do it at all, so they never see the button.
+const handheld = matchMedia("(pointer: coarse)").matches && Boolean(document.fullscreenEnabled), sideways = matchMedia("(orientation: landscape)");
+let fullNext = true;                                     // go full screen at the next chance
+const goFull = () => document.documentElement.requestFullscreen({ navigationUI: "hide" }).then(() => { fullNext = false; }, () => { });
+const fullButton = () => handheld && h("button", { class: "icon full", id: "full-btn", "aria-label": "Full screen", html: ICONS.full, onclick: goFull });
+function leaveFull() {
+  fullNext = true;
+  if (handheld && !bigScreen && document.fullscreenElement) document.exitFullscreen().catch(() => { });
+}
+const wantsFull = () => fullNext && !bigScreen && $(".table") && !document.fullscreenElement;
+function turned() {
+  if (screen.orientation ? !screen.orientation.type.startsWith("landscape") : !sideways.matches) return leaveFull();
+  fullNext = true;
+  if (wantsFull()) goFull();
+}
+if (handheld) {
+  if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener("change", turned);
+  else sideways.addEventListener("change", turned);
+  addEventListener("pointerup", () => { if (sideways.matches && wantsFull()) { fullNext = false; goFull(); } });
+}
+
 /* ---------- putting the game on a home screen ---------- */
 const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1;
 const android = /Android/.test(navigator.userAgent);
@@ -340,6 +364,7 @@ setInterval(refreshHome, 4000);
 document.addEventListener("visibilitychange", refreshHome);
 
 async function homePage() {
+  leaveFull();
   let games = [];
   try { games = (await api("me")).games; } catch (e) { if (e.status === 401) return signedOut(); toast("Can't reach the server"); }
   if (!showsHome()) return;                              // moved on meanwhile
@@ -745,7 +770,13 @@ function fitScreen() {
   screenCols = best.cols;
   lay(best.cols, best.size);
 }
-// A player's phone: their dominoes, and which train to play on.
+// The numbers a train can be continued with: usually one, more once it has split.
+function endsOf(i) {
+  const nodes = G.trains[i].nodes, kids = nodes.map((_, k) => nodes.filter(n => n.parent === k).length);
+  const ends = nodes.filter((n, k) => !kids[k] || !G.rules.noSplits && kids[k] === 1 && dbl(n.tile)).map(n => n.out);
+  return nodes.length ? [...new Set(ends)] : [G.engine];
+}
+// A player's phone: their dominoes, the number their own train needs, and which train to play on.
 function renderPocket() {
   const mine = G.turn === G.you && G.status === "playing", moves = mine && selected != null ? spots(selected) : [];
   const now = G.players[G.turn], away = G.status === "playing" && !now.bot && !now.online && !now.auto && G.turn !== G.you;
@@ -756,9 +787,12 @@ function renderPocket() {
       h("span", { class: "fact" }, h("span", {}, "Engine "), h("b", {}, G.engine)),
       h("span", { class: "fact" }, h("span", {}, "Boneyard "), h("b", {}, G.boneyard)),
       h("span", { class: "grow" }),
+      !bigScreen && fullButton(),
       h("button", { class: "icon", id: "menu-btn", "aria-label": "Menu", html: ICONS.menu, onclick: () => showOverlay(menuSheet()) })),
     h("div", { class: "status" + (mine ? " mine" : ""), role: "status" }, h("span", {}, statusText()), h("span", { class: "clock" })),
     h("footer", { class: "platform" },
+      G.status === "playing" && h("div", { class: "own", role: "img", "aria-label": `Your train needs a ${endsOf(G.you).join(" or a ")}`, style: `--c:${colorOf(G.you)}` },
+        h("div", { class: "plate" }, h("b", {}, "Your train")), h("span", {}, "needs"), endsOf(G.you).map(v => h("div", { class: "need" }, h("span", {}, v)))),
       h("div", { class: "choices" }, moves.length ? moves.map(m => h("button", { class: "choice", "data-train": m[1], style: `--c:${m[1] === G.players.length ? MEXICAN_COLOR : colorOf(m[1])}`, onclick: () => playMove(m) },
         trainName(m[1]), h("small", {}, `on the ${endOf(m)}`)))
         : h("p", {}, G.status !== "playing" ? "" : mine ? "Tap a domino, then choose a train." : "Watch the big screen. You can drag your dominoes into order while you wait."),
@@ -812,6 +846,7 @@ function renderTable() {
       bigScreen && h("span", { class: "fact" }, h("span", {}, "Game "), h("b", {}, G.code)),
       bigScreen && document.fullscreenEnabled && h("button", { class: "icon", "aria-label": "Full screen", html: ICONS.full, onclick: () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen() }),
       h("button", { class: "icon", id: "scores-btn", "aria-label": "Scores", html: ICONS.scores, onclick: () => showOverlay(G.status === "playing" ? scoresSheet() : roundSheet()) }),
+      !bigScreen && fullButton(),
       h("button", { class: "icon", id: "menu-btn", "aria-label": "Menu", html: ICONS.menu, onclick: () => showOverlay(menuSheet()) })),
     !bigScreen && h("div", { class: "status" + (mine ? " mine" : ""), role: "status" }, h("span", {}, statusText()), h("span", { class: "clock" })),
     h("div", { class: "yard" + (n > 3 && !bigScreen ? " many" : "") }, rows.map(trackRow)),
