@@ -353,6 +353,8 @@ class HornsTest(unittest.TestCase):
         g.start()
         with self.assertRaises(RuleError):          # it stays the same from here on
             g.set_horn("p0", had)
+        with self.assertRaises(RuleError):
+            g.set_color("p0", 9)
         self.assertEqual(ann["horn"], want)
 
     def test_games_saved_without_horns(self):

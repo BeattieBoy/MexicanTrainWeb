@@ -307,7 +307,7 @@ class App:
         host = game.host == uid
         if game.big and host and body.get("screen") is True:
             pi = -1                     # acting as the big screen, even if they also play on a phone
-        if pi < 0 and not (game.big and host and kind not in ("play", "draw", "pass", "color", "horn", "leave")):
+        if pi < 0 and not (game.big and host and kind not in ("play", "draw", "pass", "color", "horn", "name", "leave")):
             raise Problem(403, "You are not in this game")
 
         def number(key):
@@ -330,6 +330,16 @@ class App:
             game.set_color(uid, number("color"))
         elif kind == "horn":
             game.set_horn(uid, number("horn"))
+        elif kind == "name":                # a guest keeps the new name; an account signs in with its own
+            if game.status != "lobby":
+                raise Problem(400, "Names are chosen before the game starts")
+            name = clean_name(body.get("name"))
+            owner = self.store.one("SELECT id FROM users WHERE name_key=?", name.casefold())
+            if owner and owner[0] != uid:
+                raise Problem(409, "That name belongs to an account. Pick another.")
+            if user["guest"]:
+                self.store.run("UPDATE users SET name=? WHERE id=?", name, uid)
+            game.rename(uid, name)
         elif kind == "ready":
             if game.status == "roundEnd" and pi < 0:
                 game.next_round()
@@ -388,9 +398,9 @@ class App:
                 if game.big:
                     fresh = self.create({"id": game.host}, game.rules, big=True)
                     if pi >= 0:
-                        fresh.add_player(uid, user["name"], color=game.players[pi]["color"], horn=game.players[pi]["horn"])
+                        fresh.add_player(uid, game.players[pi]["name"], color=game.players[pi]["color"], horn=game.players[pi]["horn"])
                 else:
-                    fresh = self.create(user, game.rules, game.players[pi]["color"], horn=game.players[pi]["horn"])
+                    fresh = self.create({"id": uid, "name": game.players[pi]["name"]}, game.rules, game.players[pi]["color"], horn=game.players[pi]["horn"])
                 for p in game.players:
                     if p["bot"]:
                         self.add_bot(fresh, p["name"])      # the same opponents again
@@ -398,7 +408,7 @@ class App:
                 game.touch()
             elif pi >= 0 and self.games[game.next_code].index(uid) < 0:
                 self.games[game.next_code].add_player(
-                    uid, user["name"], color=game.players[pi]["color"], horn=game.players[pi]["horn"])
+                    uid, game.players[pi]["name"], color=game.players[pi]["color"], horn=game.players[pi]["horn"])
                 self.changed(self.games[game.next_code])
             self.changed(game)
             return {"code": game.next_code}

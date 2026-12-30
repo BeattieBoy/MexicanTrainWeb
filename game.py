@@ -154,12 +154,12 @@ class Game:
         self.choose(pid, "color", color, COLORS)
 
     def set_horn(self, pid, horn):
-        if self.status != "lobby":
-            raise RuleError("Horns are chosen before the game starts")
         self.choose(pid, "horn", horn, HORNS)
 
     def choose(self, pid, what, value, count):
         """Give a person the color or horn they ask for. A computer player steps aside; a person does not."""
+        if self.status != "lobby":
+            raise RuleError("%ss are chosen before the game starts" % what.capitalize())
         if type(value) is not int or not 0 <= value < count:
             raise RuleError("No such %s" % what)
         me = self.players[self.index(pid)]

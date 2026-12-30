@@ -117,6 +117,7 @@ const Solo = (() => {
       case "pass": game.skip(pi); break;
       case "color": game.setColor(ME, body.color); break;
       case "horn": game.setHorn(ME, body.horn); break;
+      case "name": lobby(); setName(body.name); break;
       case "ready": if (game.status === "roundEnd") game.nextRound(); break;
       case "rules": lobby(); game.setRules(body.rules); break;
       case "addBot": lobby(); addBot(game); break;

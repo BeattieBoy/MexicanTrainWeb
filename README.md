@@ -76,9 +76,13 @@ games and results go with them. Everything is
 in `data/mexican-train.db`; copy the `data` folder while the server is stopped to back
 it up or move it. Games in progress survive a restart.
 
+In the lobby, **Change name** lets anyone take another name before the game starts. A guest keeps
+it for later games. For an account it lasts for that game and its rematches: the account keeps its
+own name for signing in and in the standings.
+
 ## Train colors
 
-Everyone picks one of ten colors in the lobby, or later from the game menu. Two people can't
+Everyone picks one of ten colors in the lobby. Once the game starts it stays the same. Two people can't
 have the same one; a computer player switches color if you want theirs. Your choice is
 remembered on that device. Green belongs to the Mexican Train.
 

@@ -75,11 +75,9 @@ const Engine = (() => {
       return free[Math.floor(env.random() * free.length)];
     }
     setColor(pid, color) { this.choose(pid, "color", color, COLORS); }
-    setHorn(pid, horn) {
-      if (this.status !== "lobby") throw new RuleError("Horns are chosen before the game starts");
-      this.choose(pid, "horn", horn, HORNS);
-    }
+    setHorn(pid, horn) { this.choose(pid, "horn", horn, HORNS); }
     choose(pid, what, value, count) {
+      if (this.status !== "lobby") throw new RuleError(`${what[0].toUpperCase() + what.slice(1)}s are chosen before the game starts`);
       if (!Number.isInteger(value) || value < 0 || value >= count) throw new RuleError(`No such ${what}`);
       const me = this.players[this.index(pid)], owner = this.players.find(p => p[what] === value && p !== me);
       if (owner && !owner.bot) throw new RuleError(`${owner.name} already has that ${what}`);

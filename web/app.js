@@ -69,17 +69,18 @@ let bigScreen = false;                                   // this device is the s
 const act = (type, extra) => api("games/" + G.code, { type, ...(bigScreen && { screen: true }), ...extra });
 
 /* ---------- sound: short clips of real trains (see SOUND_CREDITS) ---------- */
-let audio, mixer;
+let audio, mixer, stuck = false;                         // stuck: the sound system says it is running, but isn't
 const CLIPS = ["rails", "crossing", "depart", "steam", "horn0", "horn1", "horn2", "horn3", "horn4", "horn5", "horn6", "horn7", "horn8", "horn9"];
 const clips = {};                                        // name -> a promise of the file, later of the sound in it
 for (const k of CLIPS) (clips[k] = fetch(`snd-${k}.mp3`).then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status))).catch(() => { delete clips[k]; });
 // The place sounds go to: a limiter, so that several at once never crackle. Null while muted.
-function speaker() {
+function speaker(tap) {
   if (muted) return null;
   try {
+    if (tap && stuck) { audio.close().catch(() => { }); audio = chugging = null; stuck = false; }      // only a tap may start a new one
     if (!audio) {
       audio = new (window.AudioContext || window.webkitAudioContext)();
-      for (const k of Object.keys(clips)) (clips[k] = clips[k].then(data => new Promise((done, failed) => audio.decodeAudioData(data, done, failed)))).catch(() => { });
+      for (const k of Object.keys(clips)) (clips[k] = clips[k].then(data => data instanceof AudioBuffer ? data : new Promise((done, failed) => audio.decodeAudioData(data, done, failed)))).catch(() => { });
       mixer = audio.createDynamicsCompressor(); mixer.threshold.value = -12; mixer.connect(audio.destination);
     }
     if (audio.state !== "running") audio.resume().catch(() => { });
@@ -87,7 +88,19 @@ function speaker() {
   } catch { return null; }
 }
 // Phones only allow sound once the page has been tapped.
-for (const type of ["pointerup", "touchend", "keydown"]) addEventListener(type, speaker, { capture: true, passive: true });
+for (const type of ["pointerup", "touchend", "keydown"]) addEventListener(type, e => { speaker(e); listen(); }, { capture: true, passive: true });
+// iPhones can lose a page's sound for good once the phone was locked, a call came in or another app was used:
+// it still says "running", but its clock stands still. So look at the clock, and start afresh at the next tap.
+let listening = 0;
+function listen() {
+  if (!audio || muted || document.hidden) return;
+  const was = audio, at = was.currentTime;
+  clearTimeout(listening);
+  listening = setTimeout(() => { if (was === audio && !document.hidden) stuck = was.currentTime === at; }, 400);
+}
+const wakeSound = () => { if (audio && !document.hidden) { speaker(); listen(); } };
+document.addEventListener("visibilitychange", wakeSound);
+addEventListener("pageshow", wakeSound);
 async function sound(name, volume, skip = 0) {
   const out = speaker(), asked = Date.now();
   if (!out || !clips[name]) return;
@@ -254,7 +267,7 @@ function signedOut() {
 /* ---------- train colors ---------- */
 const colorOf = i => TRAIN_COLORS[G.players[i].color];
 const usualColor = () => { const c = saved.get("color"); return c == null ? undefined : +c; };
-function colorPicker(after) {
+function colorPicker() {
   const mine = G.players[G.you].color;
   return h("div", { class: "colors", role: "group", "aria-label": "Your train color" }, TRAIN_COLORS.map((color, c) => {
     const owner = G.players.find((p, i) => p.color === c && i !== G.you && !p.bot);
@@ -266,7 +279,6 @@ function colorPicker(after) {
         if (c === G.players[G.you].color) return;
         await act("color", { color: c });
         saved.set("color", c);
-        if (after) after(c);
       }),
     }, c === mine ? "✓" : owner ? owner.name[0].toUpperCase() : "");
   }));
@@ -341,6 +353,10 @@ const handheld = matchMedia("(pointer: coarse)").matches && Boolean(document.ful
 let fullNext = true;                                     // go full screen at the next chance
 const goFull = () => document.documentElement.requestFullscreen({ navigationUI: "hide" }).then(() => { fullNext = false; }, () => { });
 const fullButton = () => handheld && h("button", { class: "icon full", id: "full-btn", "aria-label": "Full screen", html: ICONS.full, onclick: goFull });
+// The shared screen of a Big Screen game has one of its own, on the invite page and during play.
+const toggleFull = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => { });
+const fullLabel = () => document.fullscreenElement ? "Exit full screen" : "Full screen";
+document.addEventListener("fullscreenchange", () => { const b = $("#screen-full"); if (b) b.textContent = fullLabel(); });
 function leaveFull() {
   fullNext = true;
   if (handheld && !bigScreen && document.fullscreenElement) document.exitFullscreen().catch(() => { });
@@ -699,8 +715,6 @@ function receive(next) {
   if (leaves && departure.at && !pocket && !stillness.matches) {
     showTrack(G.roundWinner);
   }
-  const colors = g => g && g.players.map(p => p.color).join();
-  if (prev && colors(prev) !== colors(G) && $("#overlay .colors")) showOverlay(menuSheet());      // someone took one
   follow(prev);
   explain(prev, added, wasMine, mine);
 
@@ -736,6 +750,23 @@ async function copy(text) {
   }
   toast("Invite copied");
 }
+// Anyone may take another name before the game starts.
+function nameSheet() {
+  const name = h("input", { id: "new-name", maxlength: 16, required: true, autocomplete: "off", value: G.players[G.you].name }), wrong = h("p", { class: "wrong", role: "alert" });
+  showOverlay(sheet(h("h2", {}, "Change your name"), h("form", { onsubmit: guard(async () => {
+    wrong.textContent = "";
+    try { await act("name", { name: name.value }); } catch (e) {
+      if (!e.status) throw e;
+      wrong.textContent = e.message;
+      return;
+    }
+    if (me.guest || solo) me = { ...me, name: name.value.trim().replace(/\s+/g, " ") };
+    showOverlay(null);
+  }) }, h("label", { class: "field" }, "Your name", name), wrong,
+    !solo && !me.guest && h("p", { class: "muted" }, `This is for this game and its rematches. You still sign in as ${me.name}.`),
+    h("div", { class: "foot" }, closeBtn("Never mind"), h("button", { class: "btn" }, "Save name")))));
+  name.focus(); name.select();
+}
 let lobbyRules = "";
 function renderLobby() {
   const open = document.activeElement, keep = open && open.matches(".rule select") && lobbyRules === JSON.stringify(G.rules);
@@ -745,7 +776,7 @@ function renderLobby() {
   const offline = /\/\/127\./.test(url), waitingFor = G.players[G.host], missing = waitingFor && !waitingFor.online;
   const page = h("main", { class: "page" },
     h("nav", { class: "topbar" }, h("b", {}, bigScreen ? "Scan the code to climb aboard" : solo ? "Getting up steam" : "Now boarding"),
-      bigScreen ? h("div", { class: "row" }, h("button", { class: "btn small plain", onclick: () => go("#/") }, "Back to station"), host && h("button", { class: "btn small plain", onclick: () => askEnd(G.code, true, () => { toast("Game ended"); goHome(); }) }, "End game"))
+      bigScreen ? h("div", { class: "row" }, document.fullscreenEnabled && h("button", { id: "screen-full", class: "btn small plain", onclick: toggleFull }, fullLabel()), h("button", { class: "btn small plain", onclick: () => go("#/") }, "Back to station"), host && h("button", { class: "btn small plain", onclick: () => askEnd(G.code, true, () => { toast("Game ended"); goHome(); }) }, "End game"))
         : h("div", { class: "row" }, helpButton(), h("button", { class: "btn small plain", onclick: guard(leaveGame) }, solo ? "Cancel" : "Leave"))),
     !pocket && !solo && h("section", { class: "ticket invite" + (bigScreen ? " poster-size" : "") },
       h("div", { class: "grow", style: "min-width:220px" }, h("div", { class: "muted" }, "Invite code"), h("div", { class: "bigcode" }, G.code),
@@ -758,9 +789,10 @@ function renderLobby() {
       h("section", { class: "card" }, h("h2", {}, `Players (${G.players.length} of ${G.maxPlayers})`),
         h("ul", { class: "seats" }, G.players.map((p, i) => h("li", {}, art(locoArt(colorOf(i), i + 1)),
           h("span", { class: "grow" }, h("b", {}, p.name), h("br"), h("span", { class: "muted" }, [i === G.host && "Host", p.bot && "Computer", i === G.you && "You", !p.online && "Away"].filter(Boolean).join(", ") || "Ready")),
+          i === G.you && h("button", { id: "rename", class: "link", onclick: nameSheet }, "Change name"),
           host && !pocket && i !== G.you && h("button", { class: "link", onclick: guard(() => act("kick", { seat: i })) }, "Remove")))),
         !G.players.length && h("p", {}, "Nobody yet. Point a phone camera at the code, or open the address and pick a name."),
-        !bigScreen && [h("h3", {}, "Your train color"), colorPicker(), h("h3", {}, "Your horn"), h("p", { class: "muted" }, "It sounds when your turn comes, and when you win. Tap to listen; once the game starts, it stays."), hornPicker()],
+        !bigScreen && [h("p", { class: "muted" }, "Pick your train color and horn now: once the game starts, they stay."), h("h3", {}, "Your train color"), colorPicker(), h("h3", {}, "Your horn"), h("p", { class: "muted" }, "It sounds when your turn comes, and when you win. Tap to listen."), hornPicker()],
         pocket ? [h("p", {}, "The trains run on the big screen. This phone holds your dominoes."), h("button", { class: "btn", disabled: G.players.length < 2, onclick: guard(() => act("start")) }, "Everyone's here: start")] : host ? h("div", { class: "row" },
           h("button", { class: "btn", disabled: G.players.length < 2, onclick: guard(() => act("start")) }, "All aboard: start"),
           h("button", { class: "btn plain", disabled: G.players.length >= G.maxPlayers, onclick: guard(() => act("addBot")) }, "Add computer player"))
@@ -978,7 +1010,7 @@ function turnButtons() {
 
 /* ---------- Big Screen games ---------- */
 // The shared screen: choose the columns and scale that show every train as large as will fit.
-let screenCols = 0;
+let screenCols = 0, colsFor = "";                          // columns of trains on the big screen, and in which game
 function fitScreen() {
   const yard = $(".yard"), rows = [...yard.children], H = yard.clientHeight, W = yard.clientWidth;
   const lay = (cols, s) => {
@@ -991,6 +1023,10 @@ function fitScreen() {
   };
   yard.classList.add("measuring");                       // where cars belong, not where they are mid roll
   yard.style.setProperty("--num", "calc(var(--s)*.58)");   // choose the size for the trains; fitNumbers() follows
+  if (colsFor !== G.code) {                              // after a refresh, keep the layout everyone was looking at
+    const [code, cols] = (saved.get("cols") || "").split(":");
+    colsFor = G.code; if (code === G.code) screenCols = Number(cols) || 0;
+  }
   let best = null;
   for (let cols = 1; cols <= Math.min(3, rows.length); cols++) {
     if (cols > 1 && W / cols < 380) break;
@@ -1002,6 +1038,7 @@ function fitScreen() {
     const size = Math.floor(s * Math.max(.6, fits)), score = size * Math.min(1, fits / .6) * (cols === screenCols ? 1.15 : 1);
     if (!best || score > best.score) best = { cols, size, score, high: s };
   }
+  if (screenCols !== best.cols) saved.set("cols", G.code + ":" + best.cols);
   screenCols = best.cols;
   lay(best.cols, best.size);
   // Everything fitted across, so make just enough room for the full-size numbers too.
@@ -1179,7 +1216,7 @@ document.addEventListener("scroll", e => {
   if (row && !(glide && !glide.yard)) { endSidings(row); lowerName(row); requestAnimationFrame(() => row.classList.add("gliding")); }
 }, { capture: true, passive: true });
 /* Whose turn it is: dusk falls over the yard, except for the ground around that train. This finds how far its
-   daylight reaches: halfway to the neighbors, or to the edge of the yard. The train before it is still fading. */
+   daylight reaches: halfway to the next row and column, or to the edge of the yard. The train before it is still fading. */
 let daylight = { key: "", turn: -1, was: -1, at: 0 };
 function dusk(ground) {
   const yard = $(".yard"), box = yard.getBoundingClientRect(), playing = G.status === "playing", key = `${G.code} ${G.round} ${G.turnNo}`;
@@ -1191,10 +1228,10 @@ function dusk(ground) {
     row.classList.toggle("sunset", fading);
     row.classList.toggle("sunrise", lit && since < 600);
     if (!lit && !fading) continue;
-    const others = rows.filter(b => b.row !== row).map(b => b.box), stacked = others.filter(b => b.left < a.right && b.right > a.left), beside = others.filter(b => b.top < a.bottom && b.bottom > a.top);
+    const others = rows.filter(b => b.row !== row).map(b => b.box);     // any column: an empty space beside or below is nobody's
     const top = box.top - yard.scrollTop, half = gaps => gaps.length ? Math.min(...gaps) / 2 : null;
-    const up = half(stacked.filter(b => b.bottom <= a.top + 1).map(b => a.top - b.bottom)), down = half(stacked.filter(b => b.top >= a.bottom - 1).map(b => b.top - a.bottom));
-    const left = half(beside.filter(b => b.right <= a.left + 1).map(b => a.left - b.right)), right = half(beside.filter(b => b.left >= a.right - 1).map(b => b.left - a.right));
+    const up = half(others.filter(b => b.bottom <= a.top + 1).map(b => a.top - b.bottom)), down = half(others.filter(b => b.top >= a.bottom - 1).map(b => b.top - a.bottom));
+    const left = half(others.filter(b => b.right <= a.left + 1).map(b => a.left - b.right)), right = half(others.filter(b => b.left >= a.right - 1).map(b => b.left - a.right));
     const reach = { t: up ?? a.top - top, b: down ?? top + Math.max(yard.scrollHeight, yard.clientHeight) - a.bottom, l: left ?? a.left - box.left, r: right ?? box.left + yard.clientWidth - a.right };
     const set = (k, v) => row.style.setProperty("--" + k, v + "px");
     for (const k in reach) set("out-" + k, -reach[k]);
@@ -1205,7 +1242,7 @@ function dusk(ground) {
 }
 const SCENERY = ["cactus", "depot", "agave", "tower"];
 function landscape() {
-  const yard = $(".yard"), box = yard.getBoundingClientRect(), ground = parseFloat(getComputedStyle(yard).backgroundSize);
+  const yard = $(".yard"), box = yard.getBoundingClientRect(), ground = parseFloat(getComputedStyle(yard).backgroundSize.split(",").pop());      // the last layer: at dusk its shade comes first
   const rows = [...yard.children].map(row => {
     const line = row.querySelector(".line"), land = line.querySelector(".land"), at = row.getBoundingClientRect();
     const fork = row.querySelector(".fork");              // a siding needs the room, so no scenery from there on
@@ -1251,7 +1288,7 @@ function renderTable() {
       h("span", { class: "fact" }, h("span", {}, "Boneyard "), h("b", {}, G.boneyard)),
       bigScreen ? h("div", { class: "status", role: "status" }, h("span", {}, statusText()), h("span", { class: "clock" })) : h("span", { class: "grow" }),
       bigScreen && h("span", { class: "fact" }, h("span", {}, "Game "), h("b", {}, G.code)),
-      bigScreen && document.fullscreenEnabled && h("button", { class: "icon", "aria-label": "Full screen", html: ICONS.full, onclick: () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen() }),
+      bigScreen && document.fullscreenEnabled && h("button", { class: "icon", "aria-label": "Full screen", html: ICONS.full, onclick: toggleFull }),
       h("button", { class: "icon", id: "scores-btn", "aria-label": "Scores", html: ICONS.scores, onclick: () => showOverlay(G.status === "playing" ? scoresSheet() : roundSheet()) }),
       !bigScreen && fullButton(),
       h("button", { class: "icon", id: "menu-btn", "aria-label": "Menu", html: ICONS.menu, onclick: () => showOverlay(menuSheet()) })),
@@ -1631,7 +1668,7 @@ addEventListener("click", () => { pickBefore = selected; }, true);
 addEventListener("click", e => { if (selected != null && selected === pickBefore && G && e.target.closest("button") && !keepsPick(e.target)) letGo(); });
 
 /* ---------- sheets ---------- */
-const closeBtn = label => h("button", { id: "close", class: "btn plain", onclick: () => showOverlay(null) }, label || "Close");
+const closeBtn = label => h("button", { id: "close", type: "button", class: "btn plain", onclick: () => showOverlay(null) }, label || "Close");
 const scoresSheet = () => sheet(h("h2", { class: "timetable" }, "Timetable"), h("p", { class: "muted" }, "Points so far. Lowest total wins."), scoreTable(G.players, i => i === G.you), h("div", { class: "foot" }, closeBtn()));
 const logSheet = () => sheet(h("h2", {}, "Recent moves"), h("ol", { class: "log", reversed: true }, G.log.slice().reverse().map(t => h("li", {}, t))), h("div", { class: "foot" }, closeBtn()));
 function menuSheet() {
@@ -1640,8 +1677,6 @@ function menuSheet() {
     toggle("opt-num", "Show numbers instead of dots", numbers, v => { numbers = v; saved.set("numbers", v ? "1" : "0"); renderTable(); }),
     toggle("opt-snd", "Sounds", !muted, v => { muted = !v; saved.set("muted", v ? "0" : "1"); if (v) horn(G.you); else hushTrain(); }),
     canBuzz && !bigScreen && toggle("opt-buzz", "Vibrate on your turn", buzzes, v => { buzzes = v; saved.set("buzz", v ? "1" : "0"); if (v) buzz(); }),
-    !bigScreen && h("h3", {}, "Your train color"),
-    !bigScreen && colorPicker(c => { G.players[G.you].color = c; renderTable(); showOverlay(menuSheet()); }),
     h("details", { class: "rules" }, h("summary", {}, "House rules in this game"), rulesForm(G.rules, false)),
     h("div", { class: "foot many" },
       helpButton("btn plain"),

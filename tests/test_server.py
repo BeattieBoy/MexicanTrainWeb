@@ -85,6 +85,32 @@ class ServerTest(unittest.TestCase):
         again = self.call(path, {"type": "rematch"}, ann)["code"]
         self.assertEqual(self.app.games[again].players[0]["horn"], free)
 
+    def test_changing_name_in_the_lobby(self):
+        ann, bob = self.guest("Ann"), self.guest("Bob")
+        cat = self.call("/api/register", {"name": "Catherine", "password": "abcd"})["token"]
+        code = self.call("/api/games", {}, ann)["code"]
+        path = "/api/games/" + code
+        self.call(path, {"type": "join"}, bob)
+        self.call(path, {"type": "join"}, cat)
+
+        def names(c=code):
+            return [p["name"] for p in self.app.games[c].players]
+        self.call(path, {"type": "name", "name": "  Big   Annie "}, ann)
+        self.call(path, {"type": "name", "name": "Cat"}, cat)
+        self.assertEqual(names(), ["Big Annie", "Bob", "Cat"])
+        self.assertEqual(self.call("/api/me", None, ann)["user"]["name"], "Big Annie")
+        self.assertEqual(self.call("/api/me", None, cat)["user"]["name"], "Catherine")
+        self.call("/api/login", {"name": "Catherine", "password": "abcd"})
+        for bad, status in (("", 400), ("x" * 17, 400), ("catherine", 409)):
+            self.call(path, {"type": "name", "name": bad}, bob, status=status)
+        self.call(path, {"type": "name", "name": "Cat"}, bob)       # two alike are told apart
+        self.assertEqual(names(), ["Big Annie", "Cat 2", "Cat"])
+        self.call(path, {"type": "start"}, ann)
+        self.call(path, {"type": "name", "name": "Late"}, bob, status=400)
+        self.app.games[code].status = "finished"
+        again = self.call(path, {"type": "rematch"}, cat)["code"]
+        self.assertEqual(names(again), ["Cat"])
+
     def guest(self, name):
         return self.call("/api/guest", {"name": name})["token"]
 
