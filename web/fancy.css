@@ -204,6 +204,11 @@
 @media (max-height:480px) and (orientation:landscape){.fancy{--s:28px}.fancy .platform{box-shadow:-4px 0 0 #d9a94f}}
 
 /* ---- Big Screen games ---- */
+/* All the trains, on a player's phone: drawn large, with the whole height to scroll in */
+.fancy .peek{--s:42px;--u:var(--s)}
+.fancy .peek .platform{padding-top:8px;padding-bottom:max(8px,env(safe-area-inset-bottom))}
+@media (max-width:560px){.fancy .peek{--s:32px}}
+@media (max-height:480px) and (orientation:landscape){.fancy .peek{--s:34px}.fancy .peek .platform{padding-block:2px;box-shadow:0 -4px 0 #d9a94f}}
 .fancy .screen .head{font-size:clamp(15px,1.5vw,28px);gap:clamp(8px,1.2vw,24px)}
 .fancy .screen .head .fact b{font-size:1.2em}
 .fancy .screen .head .status{background:none;border:0;box-shadow:none;padding:0;font-size:1.3em}

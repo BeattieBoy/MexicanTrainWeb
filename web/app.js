@@ -138,7 +138,7 @@ const askEnd = (code, lobby, done) => ask(solo ? "End this game?" : "End game " 
     done();
   }, "Keep it running");
 
-addEventListener("keydown", e => { if (e.key === "Escape") { if (overlay) showOverlay(null); else if (selected != null) { selected = null; renderTable(); } } });
+addEventListener("keydown", e => { if (e.key === "Escape") { if (overlay) showOverlay(null); else if (allTrains) showTrains(false); else if (selected != null) { selected = null; renderTable(); } } });
 
 function route(keepPlace) {
   if (polling) polling.abort();
@@ -148,7 +148,7 @@ function route(keepPlace) {
     toast("That invite link is incomplete. Ask for the 5-letter code.");
     history.replaceState(null, "", "#/");
   }
-  polling = null; G = null; order = []; selected = null; yardScroll = {}; seenRound = "";
+  polling = null; G = null; order = []; selected = null; yardScroll = {}; seenRound = ""; allTrains = false;
   document.title = "Mexican Train";
   showOverlay(null);
   bigScreen = Boolean(me && screenCode());
@@ -298,7 +298,8 @@ function helpSheet() {
     part("Building a train", "Every train starts from the engine, a double that changes each round. Each domino must match the number at the end of the train. That number is on the gold badge.",
       line([12, 5], [5, 9], [9, 2])),
     part("Your turn", "Play one domino on your own train, on the Mexican Train, or on anyone's train that is open.",
-      "Tap a domino, then tap where it goes, or drag it there. If nothing fits, draw one from the boneyard. If that doesn't fit either, your turn ends and your train opens to everyone."),
+      "Tap a domino, then tap where it goes, or drag it there. If nothing fits, draw one from the boneyard. If that doesn't fit either, your turn ends and your train opens to everyone.",
+      "To tidy your hand, drag dominoes into any order, and double-tap one to flip it."),
     part("Open and closed trains", "A green signal means a train is open to everyone. A red one means only its owner can play there. Playing on your own train closes it again."),
     part("The Mexican Train", "This green train belongs to nobody, so everyone can play on it once it opens."),
     part("Doubles", "Play a double and you go again to cover it. If you can't, the next player has to, and nobody can play anywhere else until it's covered."),
@@ -529,7 +530,7 @@ function receive(next) {
   // Keep the player's own tile order, adding new tiles at the end.
   const held = new Set(G.hand);
   const fresh = !prev || prev.round !== G.round || prev.status === "lobby";
-  if (fresh) { yardScroll = {}; selected = null; }
+  if (fresh) { yardScroll = {}; selected = null; allTrains = false; }
   order = (fresh ? savedOrder() : order).filter(o => held.has(o.t));
   const known = new Set(order.map(o => o.t));
   const added = G.hand.filter(t => !known.has(t));
@@ -621,10 +622,10 @@ const trainName = i => i === G.players.length ? "Mexican Train" : i === G.you ? 
 const spots = t => G.legal.filter(m => m[0] === t);
 const playMove = m => guard(async () => { selected = null; await act("play", { tile: m[0], train: m[1], node: m[2] }); })();
 
-function pickTile(t) {
+function pickTile(t, keyboard) {
   if (selected === t) {
     const moves = spots(t);
-    if (moves.length === 1) return playMove(moves[0]);
+    if (keyboard && moves.length === 1) return playMove(moves[0]);       // not by tapping: a double-tap flips it
     selected = null;
   } else {
     selected = t;
@@ -634,6 +635,31 @@ function pickTile(t) {
   const slot = $(".need button");
   if (slot && slot.closest(".track")) { slot.closest(".track").scrollIntoView({ block: "nearest" }); slot.scrollIntoView({ block: "nearest", inline: "nearest" }); }
 }
+// Two quick taps in one spot turn the domino end for end. The first has already selected it, so undo that.
+let lastTap = null;
+const tapsAgain = e => lastTap && G && G.hand.includes(lastTap.t) && Date.now() - lastTap.at < 400 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30;
+function tapTile(e, t) {
+  if (tapsAgain(e)) return flipTile();
+  lastTap = { t, at: Date.now(), x: e.clientX, y: e.clientY, before: selected };
+  pickTile(t);
+}
+function flipTile() {
+  const o = order.find(x => x.t === lastTap.t);
+  o.flip = !o.flip;
+  o.spun = Date.now();
+  order.forEach(x => { x.run = false; });
+  selected = lastTap.before;
+  lastTap = null;
+  hideToast();
+  saveOrder();
+  renderTable();
+}
+// Selecting can move the hand, putting some other button under the second tap. It must not be pressed.
+addEventListener("click", e => {
+  if (!e.detail || !tapsAgain(e) || e.target.closest("[data-tile]")) return;
+  e.stopPropagation(); e.preventDefault();
+  flipTile();
+}, true);
 const doubleValue = () => { const [t, n] = G.doubles[0]; return G.trains[t].nodes[n].out; };
 
 function statusText() {
@@ -652,7 +678,7 @@ function statusText() {
 function trackRow(i) {
   const train = G.trains[i], mex = i === G.players.length, p = G.players[i];
   const open = mex ? G.mexicanOpen : train.open;          // open to the other players
-  const moves = selected == null ? [] : spots(selected).filter(m => m[1] === i);
+  const moves = selected == null || G.big && !bigScreen ? [] : spots(selected).filter(m => m[1] === i);
   const kids = {};
   train.nodes.forEach((n, k) => (kids[n.parent] = kids[n.parent] || []).push(k));
   const split = !G.rules.noSplits;
@@ -728,17 +754,18 @@ function handView(size) {
   return h("div", { class: "hand" + (mine ? " turn" : ""), style: `--h:${size}px`, "aria-label": "Your tiles" }, order.map(o =>
     h("button", {
       id: "tile-" + o.t, "data-tile": o.t, "aria-pressed": String(selected === o.t), "aria-label": `${lo(o.t)} ${hi(o.t)}${playable.has(o.t) ? ", playable" : ""}`,
-      class: [selected === o.t && "sel", hints && mine && (playable.has(o.t) ? "ok" : "dud"), o.run && "linked", Date.now() - o.drawn < 2400 && "drawn"].filter(Boolean).join(" "),
-      onclick: e => { if (e.detail === 0) pickTile(o.t); },                // keyboard; pointers go through startDrag
+      class: [selected === o.t && "sel", hints && mine && (playable.has(o.t) ? "ok" : "dud"), o.run && "linked", Date.now() - o.drawn < 2400 && "drawn", Date.now() - o.spun < 300 && "spun"].filter(Boolean).join(" "),
+      onclick: e => { if (e.detail === 0) pickTile(o.t, true); },                // keyboard; pointers go through startDrag
       onpointerdown: e => startDrag(e, o),
-      style: Date.now() - o.drawn < 2400 ? `--since:${Date.now() - o.drawn}ms` : null,
+      style: `--since:${Date.now() - (o.drawn || 0)}ms;--spin:${Date.now() - (o.spun || 0)}ms`,
     }, art(o.flip ? tileArt(hi(o.t), lo(o.t), false, numbers) : tileArt(lo(o.t), hi(o.t), false, numbers)))));
 }
 function turnButtons() {
   const mine = G.turn === G.you && G.status === "playing", hints = G.rules.showMoves;
   // Without hints, a missing Draw button would give away that something fits. Offer it; the server checks.
   const offerDraw = G.canDraw || (!hints && mine && G.boneyard > 0 && !G.canStop);
-  return h("div", { class: "acts" }, G.status !== "playing" && h("button", { class: "btn small", onclick: () => showOverlay(roundSheet()) }, "Show results"),
+  return h("div", { class: "acts" }, G.big && !bigScreen && h("button", { id: "all-trains", class: "btn small plain", onclick: () => showTrains(true) }, "See all trains"),
+        G.status !== "playing" && h("button", { class: "btn small", onclick: () => showOverlay(roundSheet()) }, "Show results"),
         offerDraw && h("button", { id: "draw", class: "btn " + (G.legal.length || !hints ? "plain" : ""), onclick: guard(() => act("draw")) }, "Draw"),
         G.canPass && h("button", { id: "pass", class: "btn brass", onclick: guard(() => act("pass")) }, G.canStop ? "Stop here" : "Pass"),
         G.rules.autoArrange && h("button", { id: "arrange", class: "btn small plain", onclick: arrange }, "Arrange"));
@@ -776,6 +803,8 @@ function endsOf(i) {
   const ends = nodes.filter((n, k) => !kids[k] || !G.rules.noSplits && kids[k] === 1 && dbl(n.tile)).map(n => n.out);
   return nodes.length ? [...new Set(ends)] : [G.engine];
 }
+let allTrains = false;                                  // a player's phone in a Big Screen game is showing the trains
+const showTrains = on => { allTrains = on; renderTable(); };
 // A player's phone: their dominoes, the number their own train needs, and which train to play on.
 function renderPocket() {
   const mine = G.turn === G.you && G.status === "playing", moves = mine && selected != null ? spots(selected) : [];
@@ -828,7 +857,8 @@ function landscape() {
 
 function renderTable() {
   if (!G || G.status === "lobby") return;
-  if (G.big && !bigScreen) return renderPocket();
+  const peek = G.big && !bigScreen && allTrains;         // only for looking, so nothing here plays a tile
+  if (G.big && !bigScreen && !peek) return renderPocket();
   const board = $(".yard"), top = board ? board.scrollTop : 0;
   document.querySelectorAll(".track").forEach(t => { const l = t.querySelector(".line"); yardScroll[t.dataset.train] = { n: +l.dataset.n, x: l.scrollLeft, end: l.scrollLeft + l.clientWidth >= l.scrollWidth - 2 }; });
 
@@ -837,7 +867,7 @@ function renderTable() {
   const rows = bigScreen ? [n, ...G.players.keys()] : [G.you, n, ...Array.from({ length: n - 1 }, (_, k) => (G.you + 1 + k) % n)];
   const width = innerWidth, count = order.length;
   const size = width >= 560 ? (count > 24 ? 40 : count > 16 ? 48 : 56) : count > 24 ? 29 : count > 16 ? 33 : 38;
-  show(h("main", { class: "table" + (bigScreen ? " screen" : "") },
+  show(h("main", { class: "table" + (bigScreen ? " screen" : peek ? " peek" : "") },
     h("header", { class: "head" },
       h("span", { class: "fact" }, h("span", {}, "Stop "), h("b", {}, `${G.round + 1}/${G.rounds}`)),
       h("span", { class: "fact" }, h("span", {}, "Engine "), h("b", {}, G.engine)),
@@ -853,8 +883,8 @@ function renderTable() {
     !bigScreen && h("footer", { class: "platform" },
       h("div", { class: "tools" },
         h("button", { id: "news", class: "news", title: "Show recent moves", onclick: () => showOverlay(logSheet()) }, G.log[G.log.length - 1] || ""),
-        turnButtons()),
-      handView(size))));
+        peek ? h("button", { id: "dominoes", class: "btn" + (mine ? "" : " brass"), onclick: () => showTrains(false) }, "My dominoes") : turnButtons()),
+      !peek && handView(size))));
 
   $(".yard").scrollTop = top;
   if (bigScreen) fitScreen();
@@ -882,7 +912,7 @@ function follow(prev) {
 }
 // Updates rebuild the table, which would stop a glide halfway, so this runs again after each one.
 function keepFollowing() {
-  if (!G || G.status !== "playing") return;
+  if (!G || G.status !== "playing" || allTrains) return;     // someone looking around should not be moved
   clearTimeout(followed.timer);
   const since = Date.now() - followed.at, wait = followed.watch == null ? 0 : WATCH;
   if (since < wait) {
@@ -1045,7 +1075,7 @@ function arrange() {
   renderTable();
 }
 
-/* Tap to select, drag onto a train to play, drag within the hand to reorder. */
+/* Tap to select, double-tap to flip, drag onto a train to play, drag within the hand to reorder. */
 function startDrag(e, item) {
   if (e.button) return;
   const btn = e.currentTarget, x0 = e.clientX, y0 = e.clientY, id = e.pointerId;
@@ -1068,7 +1098,7 @@ function startDrag(e, item) {
   const end = ev => {
     if (ev.pointerId !== id) return;
     removeEventListener("pointermove", move); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
-    if (!ghost) { if (ev.type === "pointerup") pickTile(item.t); return; }
+    if (!ghost) { if (ev.type === "pointerup") tapTile(ev, item.t); return; }
     ghost.remove();
     if (ev.type === "pointerup" && G) {
       const el = at(ev), track = el && el.closest(".track"), other = el && el.closest("[data-tile]");

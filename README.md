@@ -44,7 +44,7 @@ Don't forward the port straight to the internet: passwords would travel unencryp
 For a group in one room: on a TV or computer, choose **Big Screen game** on the home page. That
 device shows all the trains, sized to fit the players. Everyone else scans the code with a phone,
 which shows only their own dominoes and the number their own train needs next. Tap a domino to
-choose a train for it. The screen isn't a player,
+choose a train for it, or **See all trains** to look around without leaving your seat. The screen isn't a player,
 and nobody's dominoes appear on it until the round is over.
 
 ## Install it on a phone or tablet

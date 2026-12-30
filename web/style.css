@@ -181,6 +181,8 @@ td .left{margin-left:auto}
 /* The tile just drawn */
 .hand .drawn{animation:drawn 2.4s ease-out calc(-1*var(--since,0ms))}
 @keyframes drawn{0%,40%{filter:drop-shadow(0 0 7px #ffd25e) drop-shadow(0 0 3px #ffd25e)}0%{transform:translateY(-26px)}16%{transform:none}}
+.hand .spun .tile{animation:spin .3s ease-out calc(-1*var(--spin,0ms))}
+@keyframes spin{from{rotate:180deg}}
 .ghost{position:fixed;z-index:50;pointer-events:none;transform:translate(-50%,-70%) rotate(4deg);filter:drop-shadow(0 8px 8px #0008)}
 .ghost .tile{width:var(--h);height:calc(var(--h)*2)}
 
@@ -279,6 +281,13 @@ td .left{margin-left:auto}
 .invite.poster-size .url{font-size:20px}
 /* The lobby and results, readable from across the room */
 @media (min-width:1500px){.tv .page,.tv .sheet{zoom:1.35}.tv .sheet{max-height:68vh}}
+/* A phone in one: all the trains, to look at */
+.table.peek{display:flex}
+.table.peek .yard{flex:1;min-height:0}
+.table.peek .platform{display:block;flex:none;border-left:0;overflow:visible}
+.peek .tools{display:flex;flex-wrap:nowrap}
+.peek .btn{flex:none}
+.peek .tools .news{min-width:0}
 /* A phone in one: only the player's own dominoes */
 .table.pocket{display:flex}
 .pocket .platform{flex:1;min-height:0;display:flex;flex-direction:column;border-left:0;overflow:hidden}
