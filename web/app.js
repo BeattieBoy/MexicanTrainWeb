@@ -77,7 +77,7 @@ for (const k of CLIPS) (clips[k] = fetch(`snd-${k}.mp3`).then(r => r.ok ? r.arra
 function speaker(tap) {
   if (muted) return null;
   try {
-    if (tap && stuck) { audio.close().catch(() => { }); audio = chugging = null; stuck = false; }      // only a tap may start a new one
+    if (tap && stuck) { audio.close().catch(() => { }); audio = chugging = null; stuck = false; patience = Math.min(patience * 2, 16000); }      // only a tap may start a new one
     if (!audio) {
       audio = new (window.AudioContext || window.webkitAudioContext)();
       for (const k of Object.keys(clips)) (clips[k] = clips[k].then(data => data instanceof AudioBuffer ? data : new Promise((done, failed) => audio.decodeAudioData(data, done, failed)))).catch(() => { });
@@ -91,22 +91,28 @@ function speaker(tap) {
 for (const type of ["pointerup", "touchend", "keydown"]) addEventListener(type, e => { speaker(e); listen(); }, { capture: true, passive: true });
 // iPhones can lose a page's sound for good once the phone was locked, a call came in or another app was used:
 // it still says "running", but its clock stands still. So look at the clock, and start afresh at the next tap.
-let listening = 0;
+// Some phones are only slow to start, and starting afresh would make them begin again. So give it time, and more each time.
+let listening = null, patience = 2000;
 function listen() {
-  if (!audio || muted || document.hidden) return;
-  const was = audio, at = was.currentTime;
-  clearTimeout(listening);
-  listening = setTimeout(() => { if (was === audio && !document.hidden) stuck = was.currentTime === at; }, 400);
+  if (!audio || muted || document.hidden || listening === audio) return;
+  const was = listening = audio, since = Date.now(), at = was.currentTime;
+  const check = () => {
+    const alive = was.currentTime !== at;
+    if (!alive && was === audio && !document.hidden && Date.now() - since < patience) return setTimeout(check, 250);
+    if (listening === was) listening = null;
+    if (was === audio && !document.hidden) stuck = !alive;
+  };
+  setTimeout(check, 250);
 }
 const wakeSound = () => { if (audio && !document.hidden) { speaker(); listen(); } };
 document.addEventListener("visibilitychange", wakeSound);
 addEventListener("pageshow", wakeSound);
-async function sound(name, volume, skip = 0) {
+async function sound(name, volume, skip = 0, late = 500) {
   const out = speaker(), asked = Date.now();
   if (!out || !clips[name]) return;
   try {
     const [clip] = await Promise.all([clips[name], audio.state === "running" || audio.resume()]);
-    if (muted || Date.now() - asked > 500) return;       // better silent than late
+    if (muted || Date.now() - asked > late) return;      // better silent than late
     const src = audio.createBufferSource(), gain = audio.createGain();
     src.buffer = clip; gain.gain.value = volume;
     src.connect(gain); gain.connect(out); src.start(0, skip);
@@ -115,7 +121,7 @@ async function sound(name, volume, skip = 0) {
 const turnSound = () => sound("rails", .65);             // a turn is over
 const crossing = () => sound("crossing", 1);             // someone is down to one tile
 const HORN_NAMES = ["Steam whistle", "Shrill whistle", "Little engine", "Mainline freight", "Streamliner", "Five-chime", "Three-chime", "Deep diesel", "Quick toot", "Yard horn"];      // snd-horn0.mp3 and so on
-const horn = i => sound("horn" + (G && G.players[i] ? G.players[i].horn ?? 0 : 0), .9);        // a player's own: their turn has come, or they won
+const horn = i => sound("horn" + (G && G.players[i] ? G.players[i].horn ?? 0 : 0), .9, 0, 2000);        // a player's own: their turn has come, or they won
 /* The winner's engine chugs away: slow at first, quicker as it gathers speed, then fainter and duller
    with distance, until a second after it has left the screen. `gone` is how far through it is, 0 to 1. */
 const FAR = 1;
@@ -198,7 +204,7 @@ let opener = "";
 function showOverlay(node) {
   const old = $("#overlay .sheet"), next = node && node.querySelector(".sheet"), was = document.activeElement;
   const title = s => s.querySelector("h2").textContent;
-  const same = old && next && title(old) === title(next) && { top: old.scrollTop, open: [...old.querySelectorAll("details")].map(d => d.open), focus: was && old.contains(was) && was.id };
+  const same = old && next && title(old) === title(next) && { top: old.querySelector(".within").scrollTop, open: [...old.querySelectorAll("details")].map(d => d.open), focus: was && old.contains(was) && was.id };
   if (node && !old) { opener = was && was.id || ""; hideToast(); }
   overlay = node ? true : null;
   $("#overlay").replaceChildren(...(node ? [node] : []));
@@ -206,10 +212,10 @@ function showOverlay(node) {
   if (next) {
     next.querySelector("h2").id = "sheet-title";
     next.setAttribute("aria-labelledby", "sheet-title");
-    next.tabIndex = -1;
+    const within = next.querySelector(".within");
     if (same) next.querySelectorAll("details").forEach((d, i) => { d.open = same.open[i]; });
-    (same && same.focus && document.getElementById(same.focus) || next).focus({ preventScroll: true });
-    if (same) next.scrollTop = same.top;
+    (same && same.focus && document.getElementById(same.focus) || within).focus({ preventScroll: true });
+    if (same) within.scrollTop = same.top;
   } else if (old) {
     const back = opener && document.getElementById(opener);
     if (back) back.focus({ preventScroll: true });
@@ -220,7 +226,7 @@ let veiled = null;                                       // where the press bega
 function sheet(...kids) {
   return h("div", { class: "veil", onpointerdown: e => { veiled = e.target; }, onclick: e => { if (e.target === veiled && veiled.classList.contains("veil")) showOverlay(null); } },
     h("div", { class: "sheet", role: "dialog", "aria-modal": "true" },
-      h("div", { class: "shut" }, h("button", { id: "shut", type: "button", "aria-label": "Close", html: ICONS.close, onclick: () => showOverlay(null) })), ...kids));
+      h("div", { class: "shut" }, h("button", { id: "shut", type: "button", "aria-label": "Close", html: ICONS.close, onclick: () => showOverlay(null) })), h("div", { class: "within", tabindex: -1 }, ...kids)));      // only this part scrolls
 }
 // Ask before doing something that matters, on a proper sign rather than a browser pop-up.
 function ask(title, text, yes, fn, no = "Never mind") {
@@ -252,6 +258,7 @@ function route(keepPlace) {
   showOverlay(null);
   bigScreen = Boolean(me && screenCode());
   document.documentElement.classList.toggle("tv", bigScreen);
+  stirred();
   if (!me) return authPage();
   if (bigScreen) return enterGame(screenCode().toUpperCase());
   if (inviteCode()) return enterGame(inviteCode().toUpperCase());
@@ -357,6 +364,23 @@ const fullButton = () => handheld && h("button", { class: "icon full", id: "full
 const toggleFull = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => { });
 const fullLabel = () => document.fullscreenElement ? "Exit full screen" : "Full screen";
 document.addEventListener("fullscreenchange", () => { const b = $("#screen-full"); if (b) b.textContent = fullLabel(); });
+// The mouse pointer is in the way on a full-screen big screen, so it goes once nobody has touched anything for a while.
+const REST = 3000;
+const isFull = () => Boolean(document.fullscreenElement) || matchMedia("(display-mode: fullscreen)").matches || innerHeight >= screen.height;      // F11 too
+let resting = 0, pointerAt = "";
+function stirred(e) {
+  if (e && e.type === "pointermove") {                   // browsers also report a move when the page changes under a still mouse
+    const at = e.screenX + "," + e.screenY;
+    if (at === pointerAt) return;
+    pointerAt = at;
+  }
+  clearTimeout(resting);
+  document.documentElement.classList.remove("resting");
+  if (bigScreen && isFull()) resting = setTimeout(() => document.documentElement.classList.toggle("resting", bigScreen && isFull()), REST);
+}
+for (const type of ["pointermove", "pointerdown", "wheel", "keydown"]) addEventListener(type, stirred, { capture: true, passive: true });
+document.addEventListener("fullscreenchange", () => stirred());
+addEventListener("resize", () => stirred());
 function leaveFull() {
   fullNext = true;
   if (handheld && !bigScreen && document.fullscreenElement) document.exitFullscreen().catch(() => { });
@@ -1369,7 +1393,7 @@ const yardKey = () => [G.code, G.round, bigScreen, allTrains, innerWidth, innerH
 function pieces(yard) {
   return Object.fromEntries([...yard.children].map(row => {
     const all = { line: row.querySelector(".line"), signal: row.querySelector(".line").firstElementChild, loco: row.querySelector(".loco") };
-    row.querySelectorAll(".plate b, .state, .count, .flags, .bumper").forEach((el, n) => { all[el.className + el.tagName + (el.matches(".upper") ? n : "")] = el; });
+    row.querySelectorAll(".plate b, .state, .count, .flags, .bumper").forEach((el, n) => { all[el.matches(".flags") ? "flags" : el.className + el.tagName + (el.matches(".upper") ? n : "")] = el; });
     return [row.dataset.train, Object.fromEntries(Object.entries(all).map(([k, el]) => [k, { el, box: el.getBoundingClientRect() }]))];
   }));
 }
@@ -1409,7 +1433,13 @@ function resizeTrains(was, now) {
     for (const [k, { el, box }] of Object.entries(row)) {
       if (k === "line" || k === "loco" || !old[k] || !box.width || !old[k].box.width) continue;
       const o = old[k].box, grow = o.height / box.height;
-      move(el, "0 0", o.left - box.left - dx, o.top - box.top - dy, grow);
+      const moving = move(el, "0 0", o.left - box.left - dx, o.top - box.top - dy, grow);
+      // The string of flags ends where its row does, so its length changes separately from its size.
+      // And the train's strip of ground, which is moving too, would otherwise be drawn over it.
+      if (k === "flags") moving.effect.setKeyframes(Array.from({ length: 13 }, (_, n) => {
+        const p = n / 12, left = 1 - p, scale = 1 + (grow - 1) * left;
+        return { translate: `${(o.left - box.left - dx) * left}px ${(o.top - box.top - dy) * left}px`, scale: String(scale), zIndex: 1, width: (box.width + (o.width - box.width) * left) / scale + "px" };
+      }));
     }
   }
   if (!last) return;
