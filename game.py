@@ -6,6 +6,7 @@ house rule lets a double fork. Without splits it is always a simple chain.
 import random
 import time
 
+HORNS = 10          # horns on offer (web/snd-horn*.mp3), also more than there are seats
 COLORS = 10         # train colors on offer, more than there are seats; the Mexican Train has its own
 SETS = {6: 3, 9: 5, 12: 7, 15: 9}           # highest pip -> most players; the Mexican Train takes the last place
 
@@ -97,7 +98,6 @@ class Game:
         self.engine = 0
         self.boneyard = []
         self.trains = []                # one per player, then the Mexican Train
-        self.starter = 0
         self.turn = 0
         self.turn_no = 0
         self.drawn = False              # has drawn since last playing a double
@@ -127,6 +127,8 @@ class Game:
         for p in g.players:                 # games saved before colors could be chosen
             if "color" not in p:
                 p["color"] = g.free_color()
+            if "horn" not in p:
+                p["horn"] = g.free_horn()
         return g
 
     # ---- lobby --------------------------------------------------------
@@ -144,20 +146,32 @@ class Game:
         used = {p.get("color") for p in self.players}
         return next(c for c in range(COLORS) if c not in used)
 
+    def free_horn(self):
+        used = {p.get("horn") for p in self.players}
+        return random.choice([h for h in range(HORNS) if h not in used])
+
     def set_color(self, pid, color):
-        """Give a person the color they ask for. A computer player steps aside; a person does not."""
-        if type(color) is not int or not 0 <= color < COLORS:
-            raise RuleError("No such color")
+        self.choose(pid, "color", color, COLORS)
+
+    def set_horn(self, pid, horn):
+        if self.status != "lobby":
+            raise RuleError("Horns are chosen before the game starts")
+        self.choose(pid, "horn", horn, HORNS)
+
+    def choose(self, pid, what, value, count):
+        """Give a person the color or horn they ask for. A computer player steps aside; a person does not."""
+        if type(value) is not int or not 0 <= value < count:
+            raise RuleError("No such %s" % what)
         me = self.players[self.index(pid)]
-        owner = next((p for p in self.players if p["color"] == color and p is not me), None)
+        owner = next((p for p in self.players if p[what] == value and p is not me), None)
         if owner and not owner["bot"]:
-            raise RuleError("%s already has that color" % owner["name"])
+            raise RuleError("%s already has that %s" % (owner["name"], what))
         if owner:
-            owner["color"] = me["color"]    # swap, which works even with every color in use
-        me["color"] = color
+            owner[what] = me[what]          # swap, which works even with every one in use
+        me[what] = value
         self.touch()
 
-    def add_player(self, pid, name, bot=False, color=None):
+    def add_player(self, pid, name, bot=False, color=None, horn=None):
         if self.status != "lobby":
             raise RuleError("That game has already started")
         if self.index(pid) >= 0:
@@ -165,12 +179,13 @@ class Game:
         if len(self.players) >= SETS[self.rules["maxPip"]]:
             raise RuleError("That game is full")
         self.players.append({"id": pid, "name": self.free_name(name), "bot": bot, "auto": False,
-                             "color": self.free_color(), "hand": [], "scores": [], "bank": 0.0, "roundsWon": 0, "ready": False})
-        if color is not None:
-            try:
-                self.set_color(pid, color)
-            except RuleError:
-                pass                        # their usual color is taken: keep the free one
+                             "color": self.free_color(), "horn": self.free_horn(), "hand": [], "scores": [], "bank": 0.0, "roundsWon": 0, "ready": False})
+        for pick, value in ((self.set_color, color), (self.set_horn, horn)):
+            if value is not None:
+                try:
+                    pick(pid, value)
+                except RuleError:
+                    pass                    # taken: keep the free one
         self.touch()
 
     def free_name(self, name, but=None):
@@ -224,7 +239,6 @@ class Game:
             raise RuleError("The game has already started")
         if len(self.players) < 2:
             raise RuleError("You need at least 2 players. Add a computer player?")
-        self.starter = random.randrange(len(self.players))
         self.round = 0
         for p in self.players:
             p["bank"] = self.rules["gameMinutes"] * 60.0
@@ -255,7 +269,7 @@ class Game:
         self.doubles, self.passes, self.turn_no = [], 0, 0
         self.last_play = self.round_winner = None
         self.status = "playing"
-        self.turn = (self.starter + self.round) % n
+        self.turn = random.randrange(n)     # anyone may go first, every round
         self.say("Stop %d: the engine is the double %d. %s goes first."
                  % (self.round + 1, self.engine, self.me["name"]))
         self.begin_turn()
@@ -559,7 +573,7 @@ class Game:
             "legal": moves, "canDraw": mine and self.can_draw(moves),
             "canPass": mine and self.can_pass(moves), "canStop": mine and self.run_can_stop(),
             "players": [{
-                "name": p["name"], "color": p["color"], "bot": p["bot"], "auto": p["auto"], "ready": p["ready"],
+                "name": p["name"], "color": p["color"], "horn": p["horn"], "bot": p["bot"], "auto": p["auto"], "ready": p["ready"],
                 "online": p["bot"] or p["id"] in online, "count": len(p["hand"]),
                 "scores": p["scores"], "total": sum(p["scores"]), "roundsWon": p["roundsWon"],
                 "bank": p["bank"] if self.rules["clock"] == "game" and not p["bot"] else None,

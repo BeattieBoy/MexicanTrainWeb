@@ -70,7 +70,7 @@ const act = (type, extra) => api("games/" + G.code, { type, ...(bigScreen && { s
 
 /* ---------- sound: short clips of real trains (see SOUND_CREDITS) ---------- */
 let audio, mixer;
-const CLIPS = ["rails", "crossing", "whistle", "depart", "steam"];
+const CLIPS = ["rails", "crossing", "depart", "steam", "horn0", "horn1", "horn2", "horn3", "horn4", "horn5", "horn6", "horn7", "horn8", "horn9"];
 const clips = {};                                        // name -> a promise of the file, later of the sound in it
 for (const k of CLIPS) (clips[k] = fetch(`snd-${k}.mp3`).then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status))).catch(() => { delete clips[k]; });
 // The place sounds go to: a limiter, so that several at once never crackle. Null while muted.
@@ -101,7 +101,8 @@ async function sound(name, volume, skip = 0) {
 }
 const turnSound = () => sound("rails", .65);             // a turn is over
 const crossing = () => sound("crossing", 1);             // someone is down to one tile
-const whistle = () => sound("whistle", .9);
+const HORN_NAMES = ["Steam whistle", "Shrill whistle", "Little engine", "Mainline freight", "Streamliner", "Five-chime", "Three-chime", "Deep diesel", "Quick toot", "Yard horn"];      // snd-horn0.mp3 and so on
+const horn = i => sound("horn" + (G && G.players[i] ? G.players[i].horn ?? 0 : 0), .9);        // a player's own: their turn has come, or they won
 /* The winner's engine chugs away: slow at first, quicker as it gathers speed, then fainter and duller
    with distance, until a second after it has left the screen. `gone` is how far through it is, 0 to 1. */
 const FAR = 1;
@@ -133,7 +134,10 @@ function hushTrain() {                                   // muted, or everyone h
 const clunk = () => sound("rails", .5, .14);             // straight to the clack
 const hiss = () => sound("steam", 1);                    // someone had to draw
 const SOUND_CREDITS = [["Rails", "stephan", "Public domain", "Complete_train_ride_4_minutes.ogg"], ["Departing engine", "aradlaw", "Public domain", "Steam_engine.ogg"], ["Railroad crossing", "VincentLR", "CC BY-SA 4.0", "Il_segnale_acustico_di_un_passaggio_a_livello_automatico.wav"],
-  ["Whistle", "Glaneur de sons", "CC BY 3.0", "Train_sounds_from_Iowa_-_Glaneur_de_sons.ogg"],
+  ["Steam whistle", "Glaneur de sons", "CC BY 3.0", "Train_sounds_from_Iowa_-_Glaneur_de_sons.ogg"], ["Shrill whistle", "Work With Sounds / Konrad Gutkowski", "CC BY 4.0", "WWS_SteamWhistle.ogg"],
+  ["Little engine", "Alex Alex Lep", "Public domain", "Parovoz_sound.ogg"], ["Mainline freight", "HarveyHenkelmann", "Public domain", "AirChime_K5LA.ogg"], ["Streamliner", "HarveyHenkelmann", "Public domain", "Nathan_P5.ogg"],
+  ["Five-chime", "HarveyHenkelmann", "Public domain", "Nathan_M5.ogg"], ["Three-chime", "HarveyHenkelmann", "Public domain", "Leslie_S-3L.ogg"], ["Deep diesel", "HarveyHenkelmann", "Public domain", "Leslie_A200-156.ogg"],
+  ["Quick toot", "HarveyHenkelmann", "Public domain", "Prime_PM-920.ogg"], ["Yard horn", "Work With Sounds / Konrad Gutkowski", "CC BY 4.0", "WWS_Signalhorn.ogg"],
   ["Steam", "Work With Sounds / Technical Museum of Slovenia", "CC BY 4.0", "WWS_SteamlocomotiveS06-018Steamrelease.ogg"]];
 const LICENSES = { "CC BY 4.0": "https://creativecommons.org/licenses/by/4.0/", "CC BY-SA 4.0": "https://creativecommons.org/licenses/by-sa/4.0/", "CC BY 3.0": "https://creativecommons.org/licenses/by/3.0/" };
 const soundCredits = () => h("details", { class: "rules" }, h("summary", {}, "Sound credits"),
@@ -265,6 +269,22 @@ function colorPicker(after) {
         if (after) after(c);
       }),
     }, c === mine ? "✓" : owner ? owner.name[0].toUpperCase() : "");
+  }));
+}
+
+// Everyone gets a horn of their own by chance, and may swap it in the lobby for any that no other person has.
+function hornPicker() {
+  const mine = G.players[G.you].horn;
+  return h("div", { class: "horns", role: "group", "aria-label": "Your horn" }, HORN_NAMES.map((name, n) => {
+    const owner = G.players.find((p, i) => p.horn === n && i !== G.you && !p.bot);
+    return h("button", {
+      id: "horn-" + n, type: "button", class: "horn", "aria-pressed": String(n === mine), disabled: Boolean(owner), title: owner ? `${owner.name} has this one` : `Hear and choose ${name}`,
+      onclick: guard(async () => {
+        sound("horn" + n, .9);
+        if (n === G.players[G.you].horn) return;
+        await act("horn", { horn: n });
+      }),
+    }, h("span", {}, name), owner && h("small", {}, owner.name));
   }));
 }
 
@@ -632,6 +652,7 @@ function savedOrder() {
 
 // On the shared screen, an engine lets off steam for all to see and hear when its player has to draw.
 const VENTING = 2500;
+let drawnOn = -1;                                        // the last turn that steam was let off for
 let vented = {};                                         // seat -> when
 const venting = i => Date.now() - vented[i] < VENTING;
 
@@ -643,7 +664,7 @@ function receive(next) {
   // Keep the player's own tile order, adding new tiles at the end.
   const held = new Set(G.hand);
   const fresh = !prev || prev.round !== G.round || prev.status === "lobby";
-  if (fresh) { hushTrain(); vented = {}; yardScroll = {}; selected = null; allTrains = false; }
+  if (fresh) { hushTrain(); vented = {}; drawnOn = -1; yardScroll = {}; selected = null; allTrains = false; }
   order = (fresh ? savedOrder() : order).filter(o => held.has(o.t));
   const known = new Set(order.map(o => o.t));
   const added = G.hand.filter(t => !known.has(t));
@@ -659,14 +680,15 @@ function receive(next) {
   const wasMine = prev && prev.turn === prev.you && prev.status === "playing";
   if (prev && prev.round === G.round && prev.status === "playing" && !pocket) {
     const played = JSON.stringify(prev.lastPlay) !== JSON.stringify(G.lastPlay), over = G.status !== "playing" || prev.turnNo !== G.turnNo;
-    const drew = bigScreen ? G.players.flatMap((p, i) => p.count > prev.players[i].count ? [i] : []) : [];
+    const drew = G.players.flatMap((p, i) => p.count > prev.players[i].count ? [i] : []);
     for (const i of drew) vented[i] = Date.now();
-    if (drew.length) hiss();
+    if (drew.length) { hiss(); drawnOn = prev.turnNo; }
     // One tile left: whoever just played, or anyone else if several moves arrived together.
     if (G.status === "playing" && played && G.players.some((p, i) => p.count === 1 && (i === prev.turn || prev.players[i].count !== 1))) crossing();
+    else if (over && !played && drawnOn === prev.turnNo) { /* drew and couldn't play: the steam says it all */ }
     else if (over) { if (drew.length) setTimeout(turnSound, 750); else turnSound(); } else if (played) clunk();
   }
-  if (mine && !wasMine) { whistle(); buzz(); }
+  if (mine && !wasMine) { horn(G.you); buzz(); }
   if (mine && wasMine && added.length === 1 && !fresh && spots(added[0]).length) selected = added[0];      // offer the tile just drawn
   document.title = mine ? "● Your turn · Mexican Train" : "Mexican Train";
   const over = G.status !== "playing" && G.roundWinner != null;
@@ -738,7 +760,7 @@ function renderLobby() {
           h("span", { class: "grow" }, h("b", {}, p.name), h("br"), h("span", { class: "muted" }, [i === G.host && "Host", p.bot && "Computer", i === G.you && "You", !p.online && "Away"].filter(Boolean).join(", ") || "Ready")),
           host && !pocket && i !== G.you && h("button", { class: "link", onclick: guard(() => act("kick", { seat: i })) }, "Remove")))),
         !G.players.length && h("p", {}, "Nobody yet. Point a phone camera at the code, or open the address and pick a name."),
-        !bigScreen && [h("h3", {}, "Your train color"), colorPicker()],
+        !bigScreen && [h("h3", {}, "Your train color"), colorPicker(), h("h3", {}, "Your horn"), h("p", { class: "muted" }, "It sounds when your turn comes, and when you win. Tap to listen; once the game starts, it stays."), hornPicker()],
         pocket ? [h("p", {}, "The trains run on the big screen. This phone holds your dominoes."), h("button", { class: "btn", disabled: G.players.length < 2, onclick: guard(() => act("start")) }, "Everyone's here: start")] : host ? h("div", { class: "row" },
           h("button", { class: "btn", disabled: G.players.length < 2, onclick: guard(() => act("start")) }, "All aboard: start"),
           h("button", { class: "btn plain", disabled: G.players.length >= G.maxPlayers, onclick: guard(() => act("addBot")) }, "Add computer player"))
@@ -885,7 +907,7 @@ function trackRow(i) {
     "aria-label": trainName(i), onclick: () => { if (moves.length === 1) playMove(moves[0]); },
   },
     h("div", { class: "plate" }, h("b", {}, trainName(i)),
-      h("span", { class: "tag" + (!mex && train.open ? " warn" : "") }, leaving ? "departing" : mex ? (open ? "open to all" : "not open yet") : train.open ? "open to all" : "closed"),
+      h("span", { class: "tag state" + (!mex && train.open ? " warn" : "") }, leaving ? "departing" : mex ? (open ? "open to all" : "not open yet") : train.open ? "open to all" : "closed"),
       h("span", { class: "grow" }),
       p && (p.count === 1 && G.status === "playing"
         ? h("span", { class: "crossing count" }, h("i"), "1 tile left", h("i"))
@@ -988,6 +1010,24 @@ function fitScreen() {
   yard.style.setProperty("--num", NUMBER * numberSize() + "px");
   for (let size = best.size, n = 0, a; n < 4 && (a = across()) < 1; n++) lay(best.cols, size = Math.max(best.size * .85, size * a * .995));
 }
+// A computer: one train per row, shrunk a little if that helps to show them all. Past that the yard scrolls.
+const roomy = matchMedia("(min-width:1000px) and (min-height:481px)"), LEAST = .75;
+function fitTable() {
+  const yard = $(".yard"), lines = [...yard.querySelectorAll(".track:not(.departing) .line")];
+  if (!roomy.matches) return;
+  const full = parseFloat(getComputedStyle(yard).getPropertyValue("--s")), least = Math.ceil(full * LEAST);
+  const fits = s => {
+    yard.style.setProperty("--s", s + "px"); yard.style.setProperty("--u", s + "px");
+    return yard.scrollHeight <= yard.clientHeight + 1 && lines.every(l => l.scrollWidth <= l.clientWidth + 1);
+  };
+  yard.classList.add("measuring");                       // where cars belong, not where they are mid roll
+  let low = least, high = full;
+  if (!fits(full) && fits(least)) {                      // the largest whole size at which everything shows
+    while (high - low > 1) { const s = Math.floor((low + high) / 2); if (fits(s)) low = s; else high = s; }
+    fits(low);
+  }
+  yard.classList.remove("measuring");
+}
 // The numbers a train can be continued with: usually one, more once it has split.
 function endsOf(i) {
   const nodes = G.trains[i].nodes, kids = nodes.map((_, k) => nodes.filter(n => n.parent === k).length);
@@ -1036,6 +1076,8 @@ function fitNumbers() {
     yard.style.setProperty(name, low + "px");
     long.forEach(l => { l.scrollLeft = 1e6; });
   };
+  long.forEach(l => { l.scrollLeft = 1e6; });
+  [...yard.children].forEach(lowerName);
   fit("--count", ".count", ".plate b, .plate .tag, .plate .btn, .car, .loco, .signal", COUNT, Math.max(11, s * .4));
   fit("--num", ".track:not(.departing) .need span", ".plate b, .plate .tag, .count, .plate .btn, .car, .loco, .signal", NUMBER, s * .3);
 }
@@ -1111,7 +1153,56 @@ function endSidings(row) {
   }
   old.forEach(b => b.remove());
 }
-document.addEventListener("scroll", e => { if (e.target.classList && e.target.classList.contains("line") && e.target.querySelector(".fork")) endSidings(e.target.closest(".track")); }, { capture: true, passive: true });
+/* A switch makes its row taller. The name comes down with the engine, to just above it as on any other
+   train, unless a raised track has rolled in there: then it goes above that. */
+function lowerName(row) {
+  const plate = row.querySelector(".plate"), name = plate.querySelector("b"), state = plate.querySelector(".state"), flags = row.querySelector(".flags");
+  let drop = 0;
+  if (row.querySelector(".fork")) {
+    const u = parseFloat(getComputedStyle(row.querySelector(".loco")).getPropertyValue("--u")), at = plate.getBoundingClientRect(), line = row.querySelector(".line").getBoundingClientRect();
+    const left = at.left + name.offsetLeft - 8, right = at.left + state.offsetLeft + state.offsetWidth + 8, top = at.top + Math.min(name.offsetTop, state.offsetTop), high = at.bottom - top;
+    const raised = [...row.querySelectorAll(".siding, .siding+.branch")].map(el => {
+      const r = el.getBoundingClientRect(), siding = el.className === "siding";    // which only gets this high some way along
+      return { l: Math.max(line.left, r.left + (siding ? u * 2.6 : 0)), r: Math.min(line.right, r.right), t: r.top, b: r.bottom };
+    }).filter(r => r.l < right && r.r > left);
+    const most = row.querySelector(".loco").getBoundingClientRect().top - u * .24 - at.bottom;
+    for (let d = most; d > 1; d -= u * 2.75) if (!raised.some(r => top + d < r.b && top + d + high > r.t)) { drop = d; break; }
+  }
+  row.style.setProperty("--drop", drop + "px");
+  if (flags) {                                           // a flag for each tile in the boneyard, from beside the name to past the edge
+    flags.style.left = (drop ? name.offsetLeft : state.offsetLeft + state.offsetWidth + 8) + "px";
+    flags.classList.toggle("more", flags.offsetLeft + flags.offsetWidth >= row.clientWidth - 1);
+  }
+}
+document.addEventListener("scroll", e => {
+  const row = e.target.classList && e.target.classList.contains("line") && e.target.querySelector(".fork") && e.target.closest(".track");
+  if (row && !(glide && !glide.yard)) { endSidings(row); lowerName(row); requestAnimationFrame(() => row.classList.add("gliding")); }
+}, { capture: true, passive: true });
+/* Whose turn it is: dusk falls over the yard, except for the ground around that train. This finds how far its
+   daylight reaches: halfway to the neighbors, or to the edge of the yard. The train before it is still fading. */
+let daylight = { key: "", turn: -1, was: -1, at: 0 };
+function dusk(ground) {
+  const yard = $(".yard"), box = yard.getBoundingClientRect(), playing = G.status === "playing", key = `${G.code} ${G.round} ${G.turnNo}`;
+  if (playing && key !== daylight.key) daylight = { key, turn: G.turn, was: daylight.turn, at: Date.now() };
+  yard.classList.toggle("dusk", playing);
+  const since = Date.now() - daylight.at, rows = [...yard.children].map(row => ({ row, i: +row.dataset.train, box: row.getBoundingClientRect() }));
+  for (const { row, i, box: a } of rows) {
+    const lit = playing && i === G.turn, fading = playing && !lit && i === daylight.was && since < 600;
+    row.classList.toggle("sunset", fading);
+    row.classList.toggle("sunrise", lit && since < 600);
+    if (!lit && !fading) continue;
+    const others = rows.filter(b => b.row !== row).map(b => b.box), stacked = others.filter(b => b.left < a.right && b.right > a.left), beside = others.filter(b => b.top < a.bottom && b.bottom > a.top);
+    const top = box.top - yard.scrollTop, half = gaps => gaps.length ? Math.min(...gaps) / 2 : null;
+    const up = half(stacked.filter(b => b.bottom <= a.top + 1).map(b => a.top - b.bottom)), down = half(stacked.filter(b => b.top >= a.bottom - 1).map(b => b.top - a.bottom));
+    const left = half(beside.filter(b => b.right <= a.left + 1).map(b => a.left - b.right)), right = half(beside.filter(b => b.left >= a.right - 1).map(b => b.left - a.right));
+    const reach = { t: up ?? a.top - top, b: down ?? top + Math.max(yard.scrollHeight, yard.clientHeight) - a.bottom, l: left ?? a.left - box.left, r: right ?? box.left + yard.clientWidth - a.right };
+    const set = (k, v) => row.style.setProperty("--" + k, v + "px");
+    for (const k in reach) set("out-" + k, -reach[k]);
+    set("fade-t", up == null ? 0 : 24); set("fade-b", down == null ? 0 : 24); set("fade-l", left == null ? 0 : 24); set("fade-r", right == null ? 0 : 24);
+    set("sunx", (yard.clientWidth - ground) / 2 + box.left - a.left + reach.l); set("suny", top - a.top + reach.t);
+    row.style.setProperty("--turned", since + "ms");
+  }
+}
 const SCENERY = ["cactus", "depot", "agave", "tower"];
 function landscape() {
   const yard = $(".yard"), box = yard.getBoundingClientRect(), ground = parseFloat(getComputedStyle(yard).backgroundSize);
@@ -1131,11 +1222,8 @@ function landscape() {
       set(b, { high: at.height, gx: (yard.clientWidth - ground) / 2 + box.left - x, gy: box.top - yard.scrollTop - at.top });
     });
     endSidings(row);
-    const flags = row.querySelector(".flags");           // a flag for each tile in the boneyard, from beside the name to past the edge
-    if (flags) {
-      flags.style.left = row.querySelector(".tag").getBoundingClientRect().right - at.left + 8 + "px";
-      flags.classList.toggle("more", flags.offsetLeft + flags.offsetWidth >= at.width - 1);
-    }
+    lowerName(row);
+    if (!n) dusk(ground);
     land.replaceChildren(...Array.from({ length: Math.ceil(wide / at.width) }, (_, k) => (k + 1) * at.width < end && h("i", { class: SCENERY[(n + k) % 4], style: `--k:${k}` })).filter(Boolean));
   });
 }
@@ -1145,13 +1233,17 @@ function renderTable() {
   const peek = G.big && !bigScreen && allTrains;         // only for looking, so nothing here plays a tile
   if (G.big && !bigScreen && !peek) return renderPocket();
   const board = $(".yard"), top = board ? board.scrollTop : 0;
-  document.querySelectorAll(".track").forEach(t => { const l = t.querySelector(".line"); yardScroll[t.dataset.train] = { n: +l.dataset.n, x: l.scrollLeft, end: l.scrollLeft + l.clientWidth >= l.scrollWidth - 2 }; });
+  const from = glideFrom();
+  document.querySelectorAll(".track").forEach(t => {
+    const l = t.querySelector(".line"), to = glide && glide.lines.find(q => q.line === l);
+    yardScroll[t.dataset.train] = { n: +l.dataset.n, x: l.scrollLeft, end: to ? to.end : bigScreen || l.scrollLeft + l.clientWidth >= l.scrollWidth - 2 };
+  });
 
   const mine = G.turn === G.you && G.status === "playing", n = G.players.length;
   // Your train, the Mexican Train, then everyone else in playing order.
   const rows = bigScreen ? [n, ...G.players.keys()] : [G.you, n, ...Array.from({ length: n - 1 }, (_, k) => (G.you + 1 + k) % n)];
   const width = innerWidth, count = order.length;
-  const size = width >= 560 ? (count > 24 ? 40 : count > 16 ? 48 : 56) : count > 24 ? 29 : count > 16 ? 33 : 38;
+  const size = roomy.matches && innerHeight < 760 && count <= 24 ? 44 : width >= 560 ? (count > 24 ? 40 : count > 16 ? 48 : 56) : count > 24 ? 29 : count > 16 ? 33 : 38;
   show(h("main", { class: "table" + (bigScreen ? " screen" : peek ? " peek" : "") },
     h("header", { class: "head" },
       h("span", { class: "fact" }, h("span", {}, "Stop "), h("b", {}, `${G.round + 1}/${G.rounds}`)),
@@ -1164,7 +1256,7 @@ function renderTable() {
       !bigScreen && fullButton(),
       h("button", { class: "icon", id: "menu-btn", "aria-label": "Menu", html: ICONS.menu, onclick: () => showOverlay(menuSheet()) })),
     !bigScreen && h("div", { class: "status" + (mine ? " mine" : ""), role: "status" }, h("span", {}, statusText()), h("span", { class: "clock" })),
-    h("div", { class: "yard" + (n > 3 && !bigScreen ? " many" : "") }, rows.map(trackRow)),
+    h("div", { class: "yard" }, rows.map(trackRow)),
     !bigScreen && h("footer", { class: "platform" },
       h("div", { class: "tools" },
         h("button", { id: "news", class: "news", title: "Show recent moves", onclick: () => showOverlay(logSheet()) }, G.log[G.log.length - 1] || ""),
@@ -1180,15 +1272,24 @@ function renderTable() {
     restScroll();
   }
   $(".yard").scrollTop = top;
-  if (bigScreen) { fitScreen(); fitNumbers(); $(".yard").classList.remove("measuring"); } else endTracks();
+  if (bigScreen) { fitScreen(); fitNumbers(); $(".yard").classList.remove("measuring"); } else { fitTable(); endTracks(); }
   landscape();
-  document.querySelectorAll(".track").forEach(t => {
+  glide = null;
+  $(".yard").classList.add("measuring");                 // a car that is still rolling in makes its train look longer
+  const lines = [...document.querySelectorAll(".track")].map(t => {
     const l = t.querySelector(".line"), old = yardScroll[t.dataset.train], len = G.trains[t.dataset.train].nodes.length;
     l.dataset.n = len;
     const stay = old && old.n === len && (departing(+t.dataset.train) || !bigScreen && !old.end);
     l.scrollLeft = stay ? old.x : l.scrollWidth;
+    return { line: l, train: t.dataset.train, to: l.scrollLeft, end: !stay };
+  });
+  $(".yard").classList.remove("measuring");
+  document.querySelectorAll(".vent").forEach(v => {     // an engine out of sight lets its steam drift in from the edge
+    const line = v.closest(".line"), u = parseFloat(getComputedStyle(v).getPropertyValue("--u"));
+    v.style.marginLeft = Math.max(0, line.getBoundingClientRect().left + u * 1.2 - v.getBoundingClientRect().left) + "px";
   });
   rollIn();
+  startGlide(from, lines);
   driveOff();
   tickClock();
 }
@@ -1222,6 +1323,64 @@ function showTrack(i) {
   const by = above < 0 ? above : below > 0 ? Math.min(below, above) : 0;
   if (Math.abs(by) > 1) yard.scrollBy({ top: by, behavior: matchMedia("(prefers-reduced-motion:reduce)").matches ? "auto" : "smooth" });
 }
+
+/* A longer train may need to move along, or every train to shrink a little. While the new car rolls in,
+   they glide from where and how large they were just before the table was rebuilt. */
+let glide = null, shownYard = "";                        // what the table on the page was drawn for
+const yardKey = () => [G.code, G.round, bigScreen, allTrains, innerWidth, innerHeight].join();
+// The pieces of each row that move or change size with the trains, and where they are on the page now.
+function pieces(yard) {
+  return Object.fromEntries([...yard.children].map(row => {
+    const all = { line: row.querySelector(".line"), signal: row.querySelector(".line").firstElementChild, loco: row.querySelector(".loco") };
+    row.querySelectorAll(".plate b, .state, .count, .flags, .bumper").forEach((el, n) => { all[el.className + el.tagName + (el.matches(".upper") ? n : "")] = el; });
+    return [row.dataset.train, Object.fromEntries(Object.entries(all).map(([k, el]) => [k, { el, box: el.getBoundingClientRect() }]))];
+  }));
+}
+function glideFrom() {
+  const yard = $(".yard");
+  return yard && { key: shownYard, rows: pieces(yard), x: Object.fromEntries([...yard.children].map(t => [t.dataset.train, t.querySelector(".line").scrollLeft])) };
+}
+function startGlide(from, lines) {
+  const yard = $(".yard"), same = from && from.key === yardKey();
+  shownYard = yardKey();
+  if (!same || stillness.matches) return;
+  const rows = pieces(yard), size = r => Object.values(r)[0].loco.box.width;
+  const moved = Object.entries(rows).some(([k, r]) => from.rows[k] && Math.abs(from.rows[k].line.box.bottom - r.line.box.bottom) > 2);      // a new switch makes room for itself
+  if (bigScreen && Math.abs(size(from.rows) - size(rows)) > .2 || roomy.matches && !bigScreen && (moved || Math.abs(size(from.rows) - size(rows)) > .2)) return resizeTrains(from.rows, rows);
+  lines.forEach(q => { q.from = q.end ? from.x[q.train] ?? q.to : q.to; });
+  if (lines.every(q => Math.abs(q.from - q.to) < 2)) return;
+  glide = { yard, lines, at: performance.now() };
+  glideFrame(glide);
+}
+function glideFrame(g) {
+  if (g !== glide || !g.yard.isConnected) return;        // the table was rebuilt, and a new glide goes on from here
+  const t = Math.min(1, (performance.now() - g.at) / ROLL_IN), part = t * t * (3 - 2 * t);
+  for (const { line, from, to } of g.lines) if (from !== to) line.scrollLeft = from + (to - from) * part;
+  if (t < 1) requestAnimationFrame(() => glideFrame(g)); else glide = null;
+}
+// Everything is already in its new place and size, and only looks as it was, so this is smooth on a TV too.
+function resizeTrains(was, now) {
+  const timing = { duration: ROLL_IN, easing: "cubic-bezier(.35,0,.25,1)" };
+  const move = (el, origin, x, y, scale) => { el.style.transformOrigin = origin; return el.animate([{ translate: `${x}px ${y}px`, scale: String(scale) }, { translate: "0px 0px", scale: "1" }], timing); };
+  let last = null;
+  for (const [train, row] of Object.entries(now)) {
+    const old = was[train];
+    if (!old) continue;
+    const dx = old.line.box.left - row.line.box.left, dy = old.line.box.bottom - row.line.box.bottom, zoom = old.loco.box.width / row.loco.box.width;
+    last = move(row.line.el.parentElement, "0 0", dx, dy, 1);
+    move(row.loco.el.closest(".run"), "0 100%", old.loco.box.left - row.loco.box.left - dx, 0, zoom);
+    for (const [k, { el, box }] of Object.entries(row)) {
+      if (k === "line" || k === "loco" || !old[k] || !box.width || !old[k].box.width) continue;
+      const o = old[k].box, grow = o.height / box.height;
+      move(el, "0 0", o.left - box.left - dx, o.top - box.top - dy, grow);
+    }
+  }
+  if (!last) return;
+  const mine = glide = { lines: [] };
+  last.onfinish = () => { if (glide === mine) { glide = null; landscape(); driveOff(); } };      // which both measure the trains
+}
+// Someone scrolling a train takes over.
+for (const type of ["pointerdown", "wheel"]) addEventListener(type, e => { if (glide) glide.lines = glide.lines.filter(q => !q.line.contains(e.target)); }, { capture: true, passive: true });
 
 // A new tile takes three quarters of a second to roll in. If the table is rebuilt meanwhile, carry on from the same spot.
 const ROLL_IN = 750;
@@ -1333,7 +1492,7 @@ function placeTrain() {
   line.scrollLeft += Math.trunc((Math.min(focus, line.scrollWidth - line.clientWidth) - line.scrollLeft) * (since > times.pull ? 1 : .14));
   const coupled = closed.filter(t => t === 1).length;
   if (coupled > departure.coupled) clunk();
-  if (since >= times.pull && !departure.blown && since < times.end) { departure.blown = true; whistle(); chugAway(PULL_TIME / 1000, (since - times.pull) / (PULL_TIME + FAR * 1000)); }
+  if (since >= times.pull && !departure.blown && since < times.end) { departure.blown = true; horn(G.roundWinner); chugAway(PULL_TIME / 1000, (since - times.pull) / (PULL_TIME + FAR * 1000)); }
   departure.coupled = coupled;
 }
 function tickClock() {
@@ -1479,7 +1638,7 @@ function menuSheet() {
   const toggle = (id, label, on, set) => h("div", { class: "rule" }, h("label", { for: id }, label), h("input", { id, type: "checkbox", class: "switch", checked: on, onchange: e => set(e.target.checked) }));
   return sheet(h("h2", {}, solo ? "Your game" : "Game " + G.code),
     toggle("opt-num", "Show numbers instead of dots", numbers, v => { numbers = v; saved.set("numbers", v ? "1" : "0"); renderTable(); }),
-    toggle("opt-snd", "Sounds", !muted, v => { muted = !v; saved.set("muted", v ? "0" : "1"); if (v) whistle(); else hushTrain(); }),
+    toggle("opt-snd", "Sounds", !muted, v => { muted = !v; saved.set("muted", v ? "0" : "1"); if (v) horn(G.you); else hushTrain(); }),
     canBuzz && !bigScreen && toggle("opt-buzz", "Vibrate on your turn", buzzes, v => { buzzes = v; saved.set("buzz", v ? "1" : "0"); if (v) buzz(); }),
     !bigScreen && h("h3", {}, "Your train color"),
     !bigScreen && colorPicker(c => { G.players[G.you].color = c; renderTable(); showOverlay(menuSheet()); }),

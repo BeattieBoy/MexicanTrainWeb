@@ -3,7 +3,11 @@ import json
 import os
 import re
 import struct
+import sys
 import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import server                                                           # noqa: E402
 
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "web")
 
@@ -19,6 +23,13 @@ class AppTest(unittest.TestCase):
         self.assertEqual(len(listed), len(set(listed)))
         there = {f for f in os.listdir(WEB) if not f.endswith("license.txt") and f != "sw.js"}
         self.assertEqual(set(listed) - {"./"}, there)
+
+    def test_same_computer_names_online_and_offline(self):
+        listed = re.split(r"\|\s*", re.search(r"NAMES = `(.*?)`", text("solo.js"), re.S).group(1))
+        self.assertEqual(listed, server.BOT_NAMES)
+        self.assertEqual(len({n.lower() for n in listed}), len(listed))
+        self.assertGreater(len(listed), 100)
+        self.assertTrue(all(2 <= len(n) <= 16 and n == n.strip() for n in listed))
 
     def test_icons(self):
         for icon in json.loads(text("app.webmanifest"))["icons"] + [{"src": "icon-180.png", "sizes": "180x180"}]:

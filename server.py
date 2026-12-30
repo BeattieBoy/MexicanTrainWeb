@@ -30,8 +30,30 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
          ".webmanifest": "application/manifest+json", ".webp": "image/webp", ".woff2": "font/woff2",
          ".mp3": "audio/mpeg"}
 CODE_LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"     # no 0/O, 1/I/L
-BOT_NAMES = ["Casey Jones", "Boxcar Betty", "Steamy Pete", "Caboose Lou", "Diesel Dot",
-             "Whistle Walt", "Signal Sue", "Trestle Ted", "Junction June"]
+BOT_NAMES = (
+    "Casey Jones|Boxcar Betty|Steamy Pete|Caboose Lou|Diesel Dot|Whistle Walt|Signal Sue|Trestle Ted|"
+    "Junction June|Ballast Bill|Piston Pam|Coaly Cole|Smokestack Sam|Throttle Theo|Tunnel Tess|"
+    "Boiler Bob|Cinder Ella|Switchback Zack|Flatcar Fred|Hopper Hank|Depot Dan|Sleeper Sid|Platform Pat|"
+    "Ticket Tina|Conductor Cass|Fireman Finn|Brakeman Brad|Porter Paul|Semaphore Seth|Lantern Lucy|"
+    "Gandy Dancer|Railyard Ray|Roundhouse Rita|Turntable Tim|Coupler Kate|Tender Tony|Express Essie|"
+    "Freight Frank|Local Lola|Limited Lenny|Mainline Mae|Siding Sadie|Spur Spencer|Tie Tyler|"
+    "Spike Mulligan|Gauge Gabe|Axle Alex|Bogie Bo|Buffer Buffy|Cowcatcher Cal|Headlight Hal|Bell Belinda|"
+    "Chugger Chuck|Choo Choo Chip|Clickety Clark|Clack Clara|Puffing Polly|Sooty Suki|Ember Emma|"
+    "Ashpan Ash|Shovel Shelby|Coalbin Colin|Firebox Fiona|Valve Valerie|Gasket Gus|Rivet Rosie|"
+    "Crank Craig|Flywheel Flo|Governor Gail|Injector Ike|Pullman Paula|Dining Car Dina|Parlor Pearl|"
+    "Observation Obie|Mailcar Mel|Baggage Barry|Tanker Tanya|Gondola Glen|Roadbed Rob|Junkyard Joe|"
+    "Hotshot Holly|Highball Harry|Redball Reggie|Milepost Milo|Crossing Chris|Gravel Greta|Viaduct Vic|"
+    "Overpass Olive|Canyon Kenny|Prairie Penny|Sagebrush Sally|Cactus Jack|Dusty Rhodes|Desert Rosa|"
+    "Mesa Maria|Rio Ricardo|Sierra Sofia|Laredo Leo|Tijuana Tomas|Oaxaca Ofelia|Pueblo Pablo|"
+    "Durango Diego|Chihuahua Chela|Sonora Nora|Cancun Carmen|El Paso Elena|Santa Fe Sandy|Yuma Yolanda|"
+    "Tucson Tucker|Reno Renee|Denver Dave|Omaha Oscar|Topeka Terry|Wabash Wanda|Erie Eric|Reading Reid|"
+    "Lackawanna Lana|Chattanooga Al|Galveston Gil|Atchison Abby|Iron Horse Ivy|Cannonball Kay|Zephyr Zoe|"
+    "Comet Connie|Rocket Roger|Flyer Phyllis|Midnight Marty|Sunset Sonny|Daylight Daisy|Starlight Stella|"
+    "Steel Rail Stu|Narrow Gauge Ned|Broadgauge Bree|Downhill Dewey|Uphill Upton|Runaway Ruth|"
+    "Full Steam Fay|All Aboard Abe|Last Stop Lars|On Time Tom|Late Again Nate|Double Six Dixie|"
+    "Double Nine Nina|Domino Dominic|Boneyard Bonnie|Pips McGee|Blank Blake|Wild Tile Kyle|"
+    "Train Wreck Rex|Loco Lorenzo"
+).split("|")                             # web/solo.js has the same list
 POLL_SECONDS = 10        # also how long someone who closes the page can still seem to be here
 OFFLINE_AFTER = 8
 BOT_DELAY = 0.75         # seconds per computer move: the time the page takes to roll a tile in
@@ -242,7 +264,7 @@ class App:
         self.dirty.add(game.code)
         self.lock.notify_all()
 
-    def create(self, user, rules, color=None, big=False):
+    def create(self, user, rules, color=None, big=False, horn=None):
         if sum(g.host == user["id"] and g.status == "lobby" for g in self.games.values()) >= 5:
             raise Problem(400, "You already have 5 games waiting to start. Close one first.")
         code = ""
@@ -251,13 +273,14 @@ class App:
         game = self.games[code] = Game(code, user["id"], rules)
         game.big = big
         if not big:                     # a big screen only shows the trains; people join from their phones
-            game.add_player(user["id"], user["name"], color=color)
+            game.add_player(user["id"], user["name"], color=color, horn=horn)
         self.changed(game)
         return game
 
-    def add_bot(self, game):
-        taken = {p["name"] for p in game.players}
-        name = next((n for n in BOT_NAMES if n not in taken), "Robo Rail")
+    def add_bot(self, game, name=None):
+        taken = {p["name"].lower() for p in game.players}
+        if not name or name.lower() in taken:
+            name = secrets.choice([n for n in BOT_NAMES if n.lower() not in taken])
         game.add_player("bot-" + secrets.token_hex(4), name, bot=True)
 
     def my_games(self, uid):
@@ -284,7 +307,7 @@ class App:
         host = game.host == uid
         if game.big and host and body.get("screen") is True:
             pi = -1                     # acting as the big screen, even if they also play on a phone
-        if pi < 0 and not (game.big and host and kind not in ("play", "draw", "pass", "color", "leave")):
+        if pi < 0 and not (game.big and host and kind not in ("play", "draw", "pass", "color", "horn", "leave")):
             raise Problem(403, "You are not in this game")
 
         def number(key):
@@ -305,6 +328,8 @@ class App:
             game.skip(pi)
         elif kind == "color":
             game.set_color(uid, number("color"))
+        elif kind == "horn":
+            game.set_horn(uid, number("horn"))
         elif kind == "ready":
             if game.status == "roundEnd" and pi < 0:
                 game.next_round()
@@ -363,16 +388,17 @@ class App:
                 if game.big:
                     fresh = self.create({"id": game.host}, game.rules, big=True)
                     if pi >= 0:
-                        fresh.add_player(uid, user["name"], color=game.players[pi]["color"])
+                        fresh.add_player(uid, user["name"], color=game.players[pi]["color"], horn=game.players[pi]["horn"])
                 else:
-                    fresh = self.create(user, game.rules, game.players[pi]["color"])
+                    fresh = self.create(user, game.rules, game.players[pi]["color"], horn=game.players[pi]["horn"])
                 for p in game.players:
                     if p["bot"]:
-                        self.add_bot(fresh)
+                        self.add_bot(fresh, p["name"])      # the same opponents again
                 game.next_code = fresh.code
                 game.touch()
             elif pi >= 0 and self.games[game.next_code].index(uid) < 0:
-                self.games[game.next_code].add_player(uid, user["name"], color=game.players[pi]["color"])
+                self.games[game.next_code].add_player(
+                    uid, user["name"], color=game.players[pi]["color"], horn=game.players[pi]["horn"])
                 self.changed(self.games[game.next_code])
             self.changed(game)
             return {"code": game.next_code}

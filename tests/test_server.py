@@ -55,6 +55,36 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(code, status, raw[:200])
         return json.loads(raw) if path.startswith("/api") else raw
 
+    def test_computer_names_are_random_but_kept_for_a_rematch(self):
+        def names(code):
+            return [p["name"] for p in self.app.games[code].players if p["bot"]]
+        ann, seen = self.guest("Casey Jones"), set()
+        for _ in range(5):
+            code = self.call("/api/games", {}, ann)["code"]
+            for _ in range(3):
+                self.call("/api/games/" + code, {"type": "addBot"}, ann)
+            self.assertEqual(len({n.lower() for n in names(code) + ["casey jones"]}), 4)
+            seen.update(names(code))
+        self.assertGreater(len(seen), 6)
+        self.app.games[code].status = "finished"
+        again = self.call("/api/games/" + code, {"type": "rematch"}, ann)["code"]
+        self.assertEqual(names(again), names(code))
+
+    def test_horns(self):
+        ann, bob = self.guest("Ann"), self.guest("Bob")
+        code = self.call("/api/games", {}, ann)["code"]
+        path = "/api/games/" + code
+        self.call(path, {"type": "join"}, bob)
+        a, b = (p["horn"] for p in self.app.games[code].players)
+        free = next(h for h in range(10) if h not in (a, b))
+        self.call(path, {"type": "horn", "horn": free}, ann)
+        self.call(path, {"type": "horn", "horn": free}, bob, status=400)
+        self.call(path, {"type": "horn", "horn": "3"}, bob, status=400)
+        self.assertEqual([p["horn"] for p in self.call(path, None, bob)["players"]], [free, b])
+        self.app.games[code].status = "finished"
+        again = self.call(path, {"type": "rematch"}, ann)["code"]
+        self.assertEqual(self.app.games[again].players[0]["horn"], free)
+
     def guest(self, name):
         return self.call("/api/guest", {"name": name})["token"]
 

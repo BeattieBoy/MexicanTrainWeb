@@ -116,7 +116,28 @@
 .fancy .status.mine{background:linear-gradient(#ffdf8e 0 49%,#c98f2c 49% 52%,#f0ba4c 52%);color:#3a1d06;text-shadow:0 1px 0 #fff8}
 .fancy .yard{background:url(fx-ground.webp) 50% 0/var(--ground);padding:12px 0 20px;gap:10px 12px;box-shadow:inset 0 0 90px #3a1a0899;background-attachment:local;overflow-x:hidden}
 .fancy .track{background:none;border:0;border-radius:0;isolation:isolate}
-.fancy .track.active::before{content:"";position:absolute;inset:-6px 0;z-index:-2;background:radial-gradient(50% 50% at 50% 50%,#ffe7a08c,#ffe09058 55%,#ffd98000)}
+/* Whose turn it is: their train stays in warm daylight with its name ringed in gold, while dusk() in app.js darkens the rest of the yard */
+.fancy .track.active::before,.fancy .track.sunset::before{content:"";position:absolute;inset:var(--out-t,0px) var(--out-r,0px) var(--out-b,0px) var(--out-l,0px);z-index:-3;pointer-events:none;
+  background:radial-gradient(75% 85% at 50% 50%,#fff0b4b8,#ffe39a80 45%,#ffd98000),url(fx-ground.webp) var(--sunx) var(--suny)/var(--ground);
+  -webkit-mask:linear-gradient(#0000,#000 var(--fade-t) calc(100% - var(--fade-b)),#0000),linear-gradient(90deg,#0000,#000 var(--fade-l) calc(100% - var(--fade-r)),#0000);-webkit-mask-composite:source-in;
+  mask:linear-gradient(#0000,#000 var(--fade-t) calc(100% - var(--fade-b)),#0000),linear-gradient(90deg,#0000,#000 var(--fade-l) calc(100% - var(--fade-r)),#0000);mask-composite:intersect}
+.fancy .yard.dusk{--shade:linear-gradient(#1b0d2896,#1b0d2896);background:var(--shade) local,url(fx-ground.webp) 50% 0/var(--ground) local}
+.dusk .track:not(.active) .land i{filter:brightness(.5) saturate(.8)}
+.fancy .track.sunrise::before{animation:daybreak .6s both calc(-1*var(--turned))}
+.fancy .track.sunset::before{opacity:0;animation:daybreak .6s reverse both calc(-1*var(--turned))}
+@keyframes daybreak{from{opacity:0}to{opacity:1}}
+.active .plate b{outline:max(2px,.14em) solid #ffd54a;outline-offset:2px;animation:ringed 1.1s ease-in-out infinite alternate}
+@keyframes ringed{from{filter:drop-shadow(0 0 2px #ffcf3f)}to{filter:drop-shadow(0 0 9px #ffcf3f)}}
+/* Lamps are lit wherever it is dusk: headlights, cab windows, the station and the barriers (artwork/lights.py) */
+.dusk .track:not(.active) .floco::before,.sunrise .floco::before{content:"";position:absolute;right:calc(100% - var(--u)*.500);top:calc(var(--u)*-.120);width:calc(var(--u)*2.150);height:calc(var(--u)*1.900);background:linear-gradient(270deg,#fff3c4d9,#ffeaa566 45%,#ffe39a00 96%);clip-path:polygon(100% 44%,0 0,0 100%,100% 56%);pointer-events:none}
+.dusk .track:not(.active) .floco::after,.sunrise .floco::after{content:"";position:absolute;inset:0;background:url(fx-lights.webp) 0 0/100% 100%;pointer-events:none}
+.dusk .sunset .floco::before,.dusk .sunset .floco::after{animation:daybreak .6s both calc(-1*var(--turned))}
+.sunrise .floco::before,.sunrise .floco::after{opacity:0;animation:daybreak .6s reverse both calc(-1*var(--turned))}
+.dusk .track:not(.active) .land .depot{filter:none;background-image:url(fx-depotnight.webp)!important}
+.dusk .track:not(.active) .bumper::after,.sunrise .bumper::after{content:"";position:absolute;top:calc(var(--u)*.292);left:calc(var(--u)*.729);width:calc(var(--u)*1);height:calc(var(--u)*1);background:url(fx-lantern.webp) 0 0/100% 100%}
+.track .bumper.right::after{left:calc(var(--u)*.521)}
+.dusk .sunset .bumper::after{animation:daybreak .6s both calc(-1*var(--turned))}
+.sunrise .bumper::after{opacity:0;animation:daybreak .6s reverse both calc(-1*var(--turned))}
 .fancy .track.can .line{background:radial-gradient(50% 50% at 50% 50%,#9dffc57a,#9dffc500) 0 100%/100% calc(100% - var(--plate)) no-repeat}
 .fancy .track.over{background:none}
 .fancy .track.over .line{background:radial-gradient(60% 80% at 50% 60%,#b9ffd680,#0000)}
@@ -125,6 +146,8 @@
   background:radial-gradient(circle at 7px 50%,#f4e3b8 0 2px,#0000 2.5px),radial-gradient(circle at calc(100% - 7px) 50%,#f4e3b8 0 2px,#0000 2.5px),linear-gradient(#ffffff45,#ffffff00 45%,#0000 60%,#0000003a),var(--c);
   box-shadow:inset 0 0 0 2px #fff3d6,0 0 0 1px #2a140a,0 3px 6px #0008}
 .fancy .plate .tag{font:600 15px/1.2 var(--sign);letter-spacing:.03em;color:#ffeccb;background:#22130bcc;padding:3px 9px;border-radius:20px}
+.plate b,.plate .state{transform:translateY(var(--drop,0px))}
+.gliding .plate b,.gliding .plate .state,.gliding .flags{transition:transform .25s,left .25s}
 .fancy .mexican .plate .tag{background:#22130b}
 .fancy .plate .tag.warn{color:#8dffb8;background:#0d3a22e0}
 .fancy .plate .tag.bank.warn{color:#ffb29f;background:#5a130ae0}
@@ -140,6 +163,8 @@
 .fsignal.clear{background-image:url(fx-clear.webp)!important}
 .fancy .need{background:none;position:relative;align-items:flex-end;padding:0 0 calc(var(--u)*.620) calc(var(--u)*.180)}
 .fancy .need span{min-width:calc(var(--u)*.9);text-align:center;font:700 calc(var(--u)*.580)/1 var(--sign);padding:calc(var(--u)*.130) calc(var(--u)*.1);color:#fff;border:0;border-radius:50%/42%;background:radial-gradient(circle at 35% 25%,#f0705f,#c42a1e 55%,#8d1710);box-shadow:0 0 0 2px #fff3d6,0 0 0 3.5px #4d0d08,0 4px 6px #0007,inset 0 1px 1px #fff8;text-shadow:0 1px 2px #0009}
+/* Where a branch ends out of sight, its number waits at the edge: past the signal, or at the far right */
+.fancy .table:not(.screen) .need{position:sticky;left:calc(var(--u)*1.500 + 14px);right:8px;z-index:1}
 /* Red while only the owner may play there, green once it is open to everyone */
 .fancy .need.open span{background:radial-gradient(circle at 35% 25%,#4fc47f,#187a43 55%,#0d5229);box-shadow:0 0 0 2px #fff3d6,0 0 0 3.5px #06301a,0 4px 6px #0007,inset 0 1px 1px #fff8}
 .fancy .need button{min-width:calc(var(--u)*1.9);height:calc(var(--u)*1);min-height:0;margin-bottom:calc(var(--u)*.1);border:3px solid #d9ffe6;border-radius:9px;background:#24c46b55;font:700 calc(var(--u)*.520)/1 var(--sign);letter-spacing:.06em;text-transform:uppercase;text-shadow:0 1px 3px #000;box-shadow:0 0 18px #6dffab,inset 0 0 14px #6dffab99}
@@ -148,7 +173,7 @@
 .ends-left>.bumper.left{display:block;left:0;background-image:url(fx-endleft.webp)}
 .ends-right>.bumper.right{display:block;right:0;background-image:url(fx-endright.webp)}
 /* Beside it the ground stays put, and blends into the ground a long train takes along */
-.long .bumper:not(.upper)::before{content:"";position:absolute;z-index:-4;top:calc(var(--u)*2.500 + var(--foot) - var(--high));bottom:0;width:calc(var(--u)*2.650);background:url(fx-ground.webp) var(--gx) var(--gy)/var(--ground)}
+.long .bumper:not(.upper)::before{content:"";position:absolute;z-index:-4;top:calc(var(--u)*2.500 + var(--foot) - var(--high));bottom:0;width:calc(var(--u)*2.650);background:var(--shade,none),url(fx-ground.webp) var(--gx) var(--gy)/var(--ground)}
 .long .bumper.left::before{left:0;-webkit-mask:linear-gradient(270deg,#0000,#000 calc(var(--u)*1.200));mask:linear-gradient(270deg,#0000,#000 calc(var(--u)*1.200))}
 .long .bumper.right::before{right:0;-webkit-mask:linear-gradient(90deg,#0000,#000 calc(var(--u)*1.200));mask:linear-gradient(90deg,#0000,#000 calc(var(--u)*1.200))}
 .ends-left>.line{margin-left:calc(var(--u)*1.450)}
@@ -166,7 +191,7 @@
 /* The land behind each train, inside the strip that scrolls: landscape() in app.js measures it */
 /* Back to front: ground, shade, the glow on whoever's turn it is, scenery, bunting, trains. */
 .land{position:absolute;left:calc(var(--u)*-4);right:0;top:calc(var(--u)*-.420 - var(--plate));bottom:0;overflow:hidden;pointer-events:none}
-.long .land::after{content:"";position:absolute;inset:0;z-index:-4;background:url(fx-ground.webp) var(--gx) calc(var(--gy) + var(--u)*.180)/var(--ground);-webkit-mask:linear-gradient(#0000,#000 14px calc(100% - 14px),#0000);mask:linear-gradient(#0000,#000 14px calc(100% - 14px),#0000)}
+.long .land::after{content:"";position:absolute;inset:0;z-index:-4;background:var(--shade,none),url(fx-ground.webp) var(--gx) calc(var(--gy) + var(--u)*.180)/var(--ground);-webkit-mask:linear-gradient(#0000,#000 14px calc(100% - 14px),#0000);mask:linear-gradient(#0000,#000 14px calc(100% - 14px),#0000)}
 /* The yard's shaded edges, again over that ground */
 .long::after{--dim:#3a1a084d,#3a1a082e 22px,#3a1a0818 45px,#3a1a080a 68px,#3a1a0800 100px;content:"";position:absolute;inset:0 0 var(--foot);z-index:-3;pointer-events:none;
   background:linear-gradient(90deg,var(--dim)) var(--left) 0/100px 100% no-repeat,linear-gradient(270deg,var(--dim)) right var(--right) top 0/100px 100% no-repeat,linear-gradient(var(--dim)) 0 var(--top)/100% 100px no-repeat}
@@ -217,7 +242,6 @@
   .fancy .hand button{margin-right:-1px}
 }
 @media (max-width:359px){.fancy .seats .loco{--u:12px;width:68px;height:33px}.fancy .head{font-size:11px;gap:4px}.fancy .head .fact b{font-size:14px;padding:2px 4px}}
-@media (min-width:1150px){.fancy .yard.many{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (min-width:1500px){.fancy{--s:44px}}
 @media (max-height:480px) and (orientation:landscape){.fancy{--s:28px}.fancy .platform{box-shadow:-4px 0 0 #d9a94f}}
 

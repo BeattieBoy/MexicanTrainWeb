@@ -3,7 +3,7 @@
    line for line, down to the field names: change both together. tests/test_engine.py plays the
    same games through each and compares every step. */
 const Engine = (() => {
-  const COLORS = 10, SETS = { 6: 3, 9: 5, 12: 7, 15: 9 }, OVERTIME = 10;
+  const COLORS = 10, HORNS = 10, SETS = { 6: 3, 9: 5, 12: 7, 15: 9 }, OVERTIME = 10;
   const DEFAULT_RULES = {
     maxPip: 12, rounds: 0, handSize: 0, splits: "none", mexicanOpens: "lap", ownTrainFirst: false,
     longFirstTurn: false, coverDoubles: true, chainDoubles: false, finishOnDouble: false, mustPlay: true,
@@ -52,12 +52,16 @@ const Engine = (() => {
     constructor(code, host, rules) {
       Object.assign(this, {
         code, host, rules: cleanRules(rules), big: false, status: "lobby", players: [], round: 0, engine: 0, boneyard: [],
-        trains: [], starter: 0, turn: 0, turn_no: 0, drawn: false, plays: 0, extra: false, long_run: false, doubles: [],
+        trains: [], turn: 0, turn_no: 0, drawn: false, plays: 0, extra: false, long_run: false, doubles: [],
         passes: 0, last_play: null, round_winner: null, next_code: null, log: [], version: 1, turn_left: 0,
       });
       this.turn_at = this.updated = this.clock_at = env.now();
     }
-    static from(data) { return Object.assign(new Game(data.code, data.host, data.rules), data, { rules: cleanRules(data.rules) }); }
+    static from(data) {
+      const g = Object.assign(new Game(data.code, data.host, data.rules), data, { rules: cleanRules(data.rules) });
+      for (const p of g.players) if (p.horn == null) p.horn = g.freeHorn();      // saved before there was a choice
+      return g;
+    }
 
     /* ---- lobby ---- */
     touch() { this.version++; this.updated = env.now(); }
@@ -66,12 +70,21 @@ const Engine = (() => {
       const used = this.players.map(p => p.color);
       for (let c = 0; c < COLORS; c++) if (!used.includes(c)) return c;
     }
-    setColor(pid, color) {
-      if (!Number.isInteger(color) || color < 0 || color >= COLORS) throw new RuleError("No such color");
-      const me = this.players[this.index(pid)], owner = this.players.find(p => p.color === color && p !== me);
-      if (owner && !owner.bot) throw new RuleError(`${owner.name} already has that color`);
-      if (owner) owner.color = me.color;
-      me.color = color;
+    freeHorn() {
+      const used = this.players.map(p => p.horn), free = Array.from({ length: HORNS }, (_, n) => n).filter(n => !used.includes(n));
+      return free[Math.floor(env.random() * free.length)];
+    }
+    setColor(pid, color) { this.choose(pid, "color", color, COLORS); }
+    setHorn(pid, horn) {
+      if (this.status !== "lobby") throw new RuleError("Horns are chosen before the game starts");
+      this.choose(pid, "horn", horn, HORNS);
+    }
+    choose(pid, what, value, count) {
+      if (!Number.isInteger(value) || value < 0 || value >= count) throw new RuleError(`No such ${what}`);
+      const me = this.players[this.index(pid)], owner = this.players.find(p => p[what] === value && p !== me);
+      if (owner && !owner.bot) throw new RuleError(`${owner.name} already has that ${what}`);
+      if (owner) owner[what] = me[what];
+      me[what] = value;
       this.touch();
     }
     freeName(name, but) {
@@ -84,12 +97,13 @@ const Engine = (() => {
       const p = this.players[this.index(pid)];
       if (p) { p.name = this.freeName(name, p); this.touch(); }
     }
-    addPlayer(pid, name, bot = false, color = null) {
+    addPlayer(pid, name, bot = false, color = null, horn = null) {
       if (this.status !== "lobby") throw new RuleError("That game has already started");
       if (this.index(pid) >= 0) return;
       if (this.players.length >= SETS[this.rules.maxPip]) throw new RuleError("That game is full");
-      this.players.push({ id: pid, name: this.freeName(name), bot, auto: false, color: this.freeColor(), hand: [], scores: [], bank: 0, roundsWon: 0, ready: false });
-      if (color != null) try { this.setColor(pid, color); } catch { /* their usual color is taken: keep the free one */ }
+      this.players.push({ id: pid, name: this.freeName(name), bot, auto: false, color: this.freeColor(), horn: this.freeHorn(), hand: [], scores: [], bank: 0, roundsWon: 0, ready: false });
+      if (color != null) try { this.setColor(pid, color); } catch { /* taken: keep the free one */ }
+      if (horn != null) try { this.setHorn(pid, horn); } catch { /* the same */ }
       this.touch();
     }
     removePlayer(pid) { this.players = this.players.filter(p => p.id !== pid); this.touch(); }
@@ -102,7 +116,6 @@ const Engine = (() => {
     start() {
       if (this.status !== "lobby") throw new RuleError("The game has already started");
       if (this.players.length < 2) throw new RuleError("You need at least 2 players. Add a computer player?");
-      this.starter = Math.floor(env.random() * this.players.length);
       this.round = 0;
       for (const p of this.players) p.bank = this.rules.gameMinutes * 60;
       this.deal();
@@ -130,7 +143,7 @@ const Engine = (() => {
       this.doubles = []; this.passes = this.turn_no = 0;
       this.last_play = this.round_winner = null;
       this.status = "playing";
-      this.turn = (this.starter + this.round) % n;
+      this.turn = Math.floor(env.random() * n);
       this.say(`Stop ${this.round + 1}: the engine is the double ${this.engine}. ${this.me.name} goes first.`);
       this.beginTurn();
       this.touch();
@@ -348,7 +361,7 @@ const Engine = (() => {
         hand: pi >= 0 ? this.players[pi].hand : [], legal: moves, canDraw: mine && this.canDraw(moves),
         canPass: mine && this.canPass(moves), canStop: mine && this.runCanStop(),
         players: this.players.map(p => ({
-          name: p.name, color: p.color, bot: p.bot, auto: p.auto, ready: p.ready, online: true, count: p.hand.length,
+          name: p.name, color: p.color, horn: p.horn, bot: p.bot, auto: p.auto, ready: p.ready, online: true, count: p.hand.length,
           scores: p.scores, total: this.total(p), roundsWon: p.roundsWon,
           bank: this.rules.clock === "game" && !p.bot ? p.bank : null, hand: reveal ? p.hand : null,
         })),

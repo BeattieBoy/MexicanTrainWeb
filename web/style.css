@@ -76,6 +76,13 @@ button.ticket:hover{background:#fff6df}
 .swatch{width:44px;height:44px;padding:0;border:2px solid #0004;border-radius:50%;background:radial-gradient(circle at 34% 28%,#ffffff8c,#fff0 42%),var(--c);color:#fff;font-weight:800;font-size:18px;text-shadow:0 1px 2px #000a;box-shadow:0 2px 4px #0005}
 .swatch:hover:not(:disabled){filter:brightness(1.12)}
 .swatch[aria-pressed=true]{box-shadow:0 0 0 3px var(--paper),0 0 0 6px var(--ink)}
+.horns{display:grid;grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:8px;margin:8px 0 18px}
+.horn{min-height:44px;padding:5px 10px;border:2px solid #0004;border-radius:8px;background:#fff6;color:inherit;font:inherit;font-weight:700;line-height:1.15;text-align:left}
+.horn small{display:block;font-weight:400}
+.horn:hover:not(:disabled,[aria-pressed=true]){background:#fffb}
+.horn[aria-pressed=true]{border-color:#8f2a1e;background:#8f2a1e;color:#fff3d6}
+.horn[aria-pressed=true] span::before{content:"✓ "}
+.horn:disabled{opacity:.5}
 .swatch:disabled{opacity:.38;filter:saturate(.6)}
 .rule{display:flex;gap:14px;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid #d8c69c}
 .rule:last-child{border:0}
@@ -246,8 +253,6 @@ td .left{margin-left:auto}
 }
 @media (min-width:1150px){
   :root{--s:32px}
-  .yard.many{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .yard.many .departing:nth-child(even){grid-column:1/-1}        /* room to drive off the screen, not into a neighbour */
 }
 /* Room to spare: the message and buttons go either side of the tiles, so the board is only as tall as they are */
 @media (min-width:1000px) and (min-height:481px){

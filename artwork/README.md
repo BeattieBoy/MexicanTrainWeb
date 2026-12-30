@@ -6,8 +6,9 @@ Playing the game needs nothing in this folder. It rebuilds the `web/fx-*.webp` i
 - `render.py`: sets up and renders each picture
 - `pack.py`: cleans up the renders and saves them as small WebP files
 - `paint.py`: paints the plain wagons (`car.webp`, `car2.webp`) in every train's color
+- `lights.py`: turns the lamps of the station (`depot.webp`) and the barriers (`endleft.webp`, `endright.webp`) off for the day, and makes their light for the evening, with the locomotives'
 
-It needs [Blender 4.5 LTS](https://www.blender.org/download/lts/4-5/) and, for `pack.py` and `paint.py`,
+It needs [Blender 4.5 LTS](https://www.blender.org/download/lts/4-5/) and, for the other three,
 Python with `pillow` and `numpy`. `LOGO_FONT` is the path to `AlfaSlabOne-Regular.ttf` from
 [Google Fonts](https://fonts.google.com/specimen/Alfa+Slab+One).
 
@@ -17,6 +18,8 @@ blender -b -P artwork/render.py -- renders loco0 loco1 loco2 loco3 loco4 loco5 l
 blender -b -P artwork/render.py -- renders cars tiles faces signals buffers props track siding1 siding2 siding3 ground planks logo hero
 python3 artwork/pack.py renders web
 python3 artwork/paint.py web
+for n in depot endleft endright; do cp web/fx-$n.webp artwork/$n.webp; done     # straight after pack.py
+python3 artwork/lights.py web
 ```
 
 Set `QUICK=1` for fast drafts. The sizes in `web/fancy.css` match the camera windows passed

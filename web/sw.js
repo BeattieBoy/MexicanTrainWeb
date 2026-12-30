@@ -3,10 +3,11 @@
    Every file in web/ the page uses must be listed; tests/test_app.py checks. */
 const CACHE = "mexican-train-1";
 const FILES = `./ app.js app.webmanifest art.js engine.js fancy.css index.html qr.js solo.js style.css icon.svg
-  snd-crossing.mp3 snd-depart.mp3 snd-rails.mp3 snd-steam.mp3 snd-whistle.mp3
+  snd-crossing.mp3 snd-depart.mp3 snd-rails.mp3 snd-steam.mp3
+  snd-horn0.mp3 snd-horn1.mp3 snd-horn2.mp3 snd-horn3.mp3 snd-horn4.mp3 snd-horn5.mp3 snd-horn6.mp3 snd-horn7.mp3 snd-horn8.mp3 snd-horn9.mp3
   icon-180.png icon-192.png icon-512.png icon-maskable.png
   font-alfa.woff2 font-barlow.woff2 font-barlowbold.woff2 font-condensed.woff2 font-condensedbold.woff2
-  fx-agave.webp fx-cactus.webp fx-clear.webp fx-depot.webp fx-endleft.webp fx-endright.webp fx-ground.webp fx-hero.webp fx-herosmall.webp
+  fx-agave.webp fx-cactus.webp fx-clear.webp fx-depot.webp fx-depotnight.webp fx-lantern.webp fx-lights.webp fx-endleft.webp fx-endright.webp fx-ground.webp fx-hero.webp fx-herosmall.webp
   fx-carflat0.webp fx-carflat1.webp fx-carflat2.webp fx-carflat3.webp fx-carflat4.webp fx-carflat5.webp fx-carflat6.webp fx-carflat7.webp fx-carflat8.webp fx-carflat9.webp fx-carflat10.webp
   fx-cartall0.webp fx-cartall1.webp fx-cartall2.webp fx-cartall3.webp fx-cartall4.webp fx-cartall5.webp fx-cartall6.webp fx-cartall7.webp fx-cartall8.webp fx-cartall9.webp fx-cartall10.webp
   fx-loco0.webp fx-loco1.webp fx-loco2.webp fx-loco3.webp fx-loco4.webp fx-loco5.webp fx-loco6.webp fx-loco7.webp fx-loco8.webp

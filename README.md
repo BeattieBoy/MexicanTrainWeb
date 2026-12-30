@@ -82,6 +82,12 @@ Everyone picks one of ten colors in the lobby, or later from the game menu. Two 
 have the same one; a computer player switches color if you want theirs. Your choice is
 remembered on that device. Green belongs to the Mexican Train.
 
+## Horns
+
+Everyone gets one of ten horns by chance, and can pick another in the lobby. Once the game starts it stays the same. It sounds on
+that player's device when their turn comes, and for everyone when their train leaves as the
+winner. As with colors, no two people have the same one.
+
 ## House rules
 
 The host sets these before the game starts.
@@ -133,7 +139,16 @@ this game. The same credits are in the game, at the end of How to play.
 | `snd-crossing.mp3` | [Level crossing bell](https://commons.wikimedia.org/wiki/File:Il_segnale_acustico_di_un_passaggio_a_livello_automatico.wav) | VincentLR | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), and so is this clip |
 | `snd-depart.mp3` | [Steam engine](https://commons.wikimedia.org/wiki/File:Steam_engine.ogg) | aradlaw | Public domain |
 | `snd-steam.mp3` | [Steam release, locomotive 06-018](https://commons.wikimedia.org/wiki/File:WWS_SteamlocomotiveS06-018Steamrelease.ogg) | Work With Sounds / Technical Museum of Slovenia | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| `snd-whistle.mp3` | [Train sounds from Iowa](https://commons.wikimedia.org/wiki/File:Train_sounds_from_Iowa_-_Glaneur_de_sons.ogg) | Glaneur de sons | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| `snd-horn0.mp3` | [Train sounds from Iowa](https://commons.wikimedia.org/wiki/File:Train_sounds_from_Iowa_-_Glaneur_de_sons.ogg) | Glaneur de sons | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
+| `snd-horn1.mp3` | [Steam whistle, locomotive P-8](https://commons.wikimedia.org/wiki/File:WWS_SteamWhistle.ogg) | Work With Sounds / Konrad Gutkowski | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `snd-horn2.mp3` | [Steam engine signal](https://commons.wikimedia.org/wiki/File:Parovoz_sound.ogg) | Alex Alex Lep | Public domain |
+| `snd-horn3.mp3` | [AirChime K5LA](https://commons.wikimedia.org/wiki/File:AirChime_K5LA.ogg) | HarveyHenkelmann | Public domain (CC0) |
+| `snd-horn4.mp3` | [Nathan P5](https://commons.wikimedia.org/wiki/File:Nathan_P5.ogg) | HarveyHenkelmann | Public domain (CC0) |
+| `snd-horn5.mp3` | [Nathan M5](https://commons.wikimedia.org/wiki/File:Nathan_M5.ogg) | HarveyHenkelmann | Public domain (CC0) |
+| `snd-horn6.mp3` | [Leslie S-3L](https://commons.wikimedia.org/wiki/File:Leslie_S-3L.ogg) | HarveyHenkelmann | Public domain (CC0) |
+| `snd-horn7.mp3` | [Leslie A200-156](https://commons.wikimedia.org/wiki/File:Leslie_A200-156.ogg) | HarveyHenkelmann | Public domain (CC0) |
+| `snd-horn8.mp3` | [Prime PM-920](https://commons.wikimedia.org/wiki/File:Prime_PM-920.ogg) | HarveyHenkelmann | Public domain (CC0) |
+| `snd-horn9.mp3` | [Signal horn](https://commons.wikimedia.org/wiki/File:WWS_Signalhorn.ogg) | Work With Sounds / Konrad Gutkowski | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
 ## Code
 

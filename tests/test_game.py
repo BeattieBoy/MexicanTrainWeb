@@ -324,5 +324,53 @@ class Simulation(unittest.TestCase):
             self.assertTrue(all(len(p["scores"]) == g.total_rounds for p in g.players))
 
 
+class HornsTest(unittest.TestCase):
+    def table(self, n=4):
+        g = Game("AAAAA", "p0", {})
+        for i in range(n):
+            g.add_player("p%d" % i, "P%d" % i, bot=i > 1)
+        return g
+
+    def test_everyone_gets_their_own_horn_by_chance(self):
+        firsts = set()
+        for _ in range(60):
+            horns = [p["horn"] for p in self.table(7).players]
+            self.assertEqual(len(set(horns)), 7)
+            firsts.add(horns[0])
+        self.assertGreater(len(firsts), 5)
+
+    def test_choosing_a_horn(self):
+        g = self.table()
+        ann, bob, bot, _ = g.players
+        with self.assertRaises(RuleError):
+            g.set_horn("p0", bob["horn"])
+        want, had = bot["horn"], ann["horn"]
+        g.set_horn("p0", want)
+        self.assertEqual((ann["horn"], bot["horn"]), (want, had))
+        for bad in (-1, 10, True, "1", None):
+            with self.assertRaises(RuleError):
+                g.set_horn("p0", bad)
+        g.start()
+        with self.assertRaises(RuleError):          # it stays the same from here on
+            g.set_horn("p0", had)
+        self.assertEqual(ann["horn"], want)
+
+    def test_games_saved_without_horns(self):
+        data = self.table().to_dict()
+        for p in data["players"]:
+            del p["horn"]
+        self.assertEqual(len({p["horn"] for p in Game.from_dict(data).players}), 4)
+
+    def test_anyone_may_start_each_round(self):
+        g, later = self.table(), set()
+        g.start()
+        for _ in range(12):
+            g.end_round(0)
+            g.next_round()
+            later.add((g.round, g.turn))
+        steps = {(turn - round_) % 4 for round_, turn in later}
+        self.assertGreater(len(steps), 1)       # not simply taking turns
+
+
 if __name__ == "__main__":
     unittest.main()
