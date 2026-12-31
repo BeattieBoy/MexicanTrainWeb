@@ -346,9 +346,10 @@ class App:
                     raise Problem(400, "Only players in a Big Screen game say they're ready")
                 if len(game.players) < 2:
                     raise Problem(400, "You need at least 2 players")
-                game.players[pi]["ready"] = body.get("ready") is not False
+                was, now = game.players[pi]["ready"], body.get("ready") is not False
+                game.players[pi]["ready"] = now
                 game.touch()
-                self.all_aboard(game)
+                self.all_aboard(game, was and now)
             elif game.status == "roundEnd" and pi < 0:
                 if any(not p["bot"] and not p["auto"] for p in game.players):
                     raise Problem(403, "The next round starts when everyone is ready")
@@ -452,12 +453,13 @@ class App:
         self.dirty.add(code)
 
     @staticmethod
-    def all_aboard(game):
-        """Start a Big Screen game once everyone aboard is ready. Nobody can do it for them."""
+    def all_aboard(game, again=False):
+        """Start a Big Screen game once everyone aboard is ready. Nobody can do it for them. Someone alone
+        with the computer players says it twice, so others get the chance to join first."""
         if game.big and game.status == "lobby":
             if len(game.players) < 2:
                 game.unready()              # or the next to join would set it off
-            elif game.all_ready():
+            elif game.all_ready() and (again or sum(not p["bot"] for p in game.players) > 1):
                 game.start()
 
     def advance(self, game):

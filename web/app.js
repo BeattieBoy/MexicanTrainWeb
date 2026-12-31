@@ -803,6 +803,8 @@ const unready = () => G.players.filter(p => !p.bot && !p.auto && !p.ready).map(p
 const listed = names => names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
 function readyButton() {
   const mine = G.players[G.you], alone = G.players.length < 2, late = unready();
+  if (mine.ready && !alone && !late.length) return [h("p", {}, "You're ready. Others can still join, or tap again to start."),
+    h("button", { id: "ready", class: "btn", onclick: guard(() => act("ready")) }, "All aboard: start")];
   return [h("p", {}, alone ? "You need at least one more player." : mine.ready ? `You're ready. Waiting for ${listed(late)}.` : "The game starts once everyone is ready."),
     h("button", { id: "ready", class: "btn" + (mine.ready ? " plain" : ""), disabled: alone, onclick: guard(() => act("ready", { ready: !mine.ready })) }, mine.ready ? "Wait, I'm not ready" : "I'm ready")];
 }
@@ -833,7 +835,7 @@ function renderLobby() {
         !G.players.length && h("p", {}, "Nobody yet. Point a phone camera at the code, or open the address and pick a name."),
         !bigScreen && [h("p", { class: "muted" }, "Pick your train color and horn now: once the game starts, they stay."), h("h3", {}, "Your train color"), colorPicker(), h("h3", {}, "Your horn"), h("p", { class: "muted" }, "It sounds when your turn comes, and when you win. Tap to listen."), hornPicker()],
         pocket ? [h("p", {}, "The trains run on the big screen. This phone holds your dominoes."), readyButton()] : host ? h("div", { class: "row" },
-          G.big && G.players.some(p => !p.bot) ? h("p", { class: "aboard" }, G.players.length < 2 ? "You need at least one more player." : `The game starts once everyone is ready. Waiting for ${listed(late)}.`) : h("button", { class: "btn", disabled: G.players.length < 2, onclick: guard(() => act("start")) }, "All aboard: start"),
+          G.big && G.players.some(p => !p.bot) ? h("p", { class: "aboard" }, G.players.length < 2 ? "You need at least one more player." : late.length ? `The game starts once everyone is ready. Waiting for ${listed(late)}.` : `${G.players.find(p => !p.bot).name} is ready and can start the game. Others can still join.`) : h("button", { class: "btn", disabled: G.players.length < 2, onclick: guard(() => act("start")) }, "All aboard: start"),
           h("button", { class: "btn plain", disabled: G.players.length >= G.maxPlayers, onclick: guard(() => act("addBot")) }, "Add computer player"))
           : missing ? [h("p", {}, `${waitingFor.name}, the host, isn't here right now. You can wait, or start without them.`), h("button", { class: "btn", disabled: !G.canStart, onclick: guard(() => act("start")) }, "All aboard: start")]
           : h("p", {}, G.big ? "Waiting for everyone to climb aboard." : `Waiting for ${waitingFor.name} to start the game.`)),

@@ -73,6 +73,8 @@ button.ticket:hover{background:#fff6df}
 .seats{list-style:none;margin:0 0 14px;padding:0}
 .seats li{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid #d8c69c;min-height:52px}
 .seats .loco{width:62px;flex:none}
+@media (max-width:480px){.seats li:has(.lamp+.link){flex-wrap:wrap}.seats li:has(.lamp+.link)>.grow{flex-basis:calc(100% - 130px)}.seats .lamp:has(+.link){margin:0 auto 0 114px}}
+@media (max-width:359px){.seats .lamp:has(+.link){margin-left:0}}
 .lamp{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;font-weight:700;color:#8a2a1c}
 .lamp::before{content:"";width:13px;height:13px;border-radius:50%;border:2px solid #2b1a10;background:radial-gradient(circle at 35% 30%,#ffb3a0,#c22a18 60%)}
 .lamp.go{color:#1b6237}

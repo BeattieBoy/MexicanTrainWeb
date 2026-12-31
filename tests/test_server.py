@@ -424,6 +424,19 @@ class ServerTest(unittest.TestCase):
         self.call(path, {"type": "join"}, b)
         self.call(path, {"type": "ready"}, a)
         screen(type="kick", seat=2)                                 # the only one they were waiting for
+        self.assertEqual((g.status, g.players[0]["ready"]), ("lobby", True))
+        self.call(path, {"type": "ready"}, a)                       # alone with the computer: again to start
+        self.assertEqual(g.status, "playing")
+        path = "/api/games/" + self.call("/api/games", {"big": True}, tv)["code"]
+        g = self.app.games[path[-5:]]
+        self.call(path, {"type": "join"}, a)
+        screen(type="addBot")
+        self.call(path, {"type": "ready"}, a)
+        self.assertEqual(g.status, "lobby")                         # once is not enough
+        self.call(path, {"type": "join"}, b)
+        self.call(path, {"type": "ready"}, a)
+        self.assertEqual(g.status, "lobby")                         # nor twice, now that someone has joined
+        self.call(path, {"type": "ready"}, b)
         self.assertEqual(g.status, "playing")
         path = "/api/games/" + self.call("/api/games", {"big": True}, tv)["code"]
         screen(type="addBot")

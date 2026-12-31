@@ -49,7 +49,8 @@ and nobody's dominoes appear on it until the round is over. In full screen, the 
 it isn't being used.
 
 The game starts once everyone has tapped **I'm ready** on their phone, and so does each round after
-that: no one can do it for the others. Changing the house rules means everyone says so again. If
+that: no one can do it for the others. Someone alone with computer players taps once to say so and again to
+start, which leaves time for others to join. Changing the house rules means everyone says so again. If
 someone has gone, remove them before the start, or let the computer play for them later.
 
 ## Install it on a phone or tablet
