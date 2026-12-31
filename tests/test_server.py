@@ -174,7 +174,7 @@ class ServerTest(unittest.TestCase):
             with open(os.path.join(web, name), encoding="utf-8") as f:
                 text += f.read()
         names = set(re.findall(r"(?:fx|font)-[a-z0-9]+\.(?:webp|woff2)", text))
-        names |= {"fx-%s%d.webp" % (kind, i) for kind in ("loco", "carflat", "cartall") for i in range(11)} | {"fx-siding%d.webp" % i for i in (1, 2, 3)}
+        names |= {"fx-%s%d.webp" % (kind, i) for kind in ("loco", "carflat", "cartall") for i in range(11)} | {"fx-siding%d.webp" % i for i in range(1, 10)}
         self.assertGreater(len(names), 30)
         self.assertEqual([n for n in sorted(names) if not os.path.isfile(os.path.join(web, n))], [])
 
@@ -352,8 +352,22 @@ class ServerTest(unittest.TestCase):
         self.call(path, {"type": "rules", "rules": {"rounds": 3}}, a, status=403)
         self.call(path, {"type": "rules", "rules": {"rounds": 3}, "screen": True}, tv)
         self.call(path, {"type": "join"}, b)
-        self.call(path, {"type": "start"}, b)                       # anyone aboard may start
+        self.call(path, {"type": "start"}, b, status=403)           # nobody starts it for the others
+        self.call(path, {"type": "start", "screen": True}, tv, status=403)
+        self.call(path, {"type": "ready", "screen": True}, tv, status=400)
+        ready = lambda: [p["ready"] for p in self.app.games[code].players]
+        self.call(path, {"type": "ready"}, a)
+        self.call(path, {"type": "rules", "rules": {"rounds": 3}, "screen": True}, tv)
+        self.assertEqual(ready(), [True, False])
+        self.call(path, {"type": "rules", "rules": {"rounds": 3, "splits": "all"}, "screen": True}, tv)
+        self.assertEqual(ready(), [False, False])                   # that was to other rules
+        self.call(path, {"type": "ready"}, a)
+        self.call(path, {"type": "ready", "ready": False}, a)       # changed their mind
+        self.call(path, {"type": "ready"}, b)
+        self.assertEqual((ready(), look(tv, True)["status"]), ([False, True], "lobby"))
+        self.call(path, {"type": "ready"}, a)
         view = look(tv, True)
+        self.assertEqual(view["status"], "playing")
         self.assertEqual((view["you"], view["hand"], view["legal"]), (-1, [], []))
         self.assertTrue(all(p["hand"] is None for p in view["players"]))
         self.assertTrue(view["isHost"] and view["canEnd"])
@@ -369,7 +383,15 @@ class ServerTest(unittest.TestCase):
         with self.app.lock:
             while g.status == "playing":
                 game.bot_step(g)
-        self.call(path, {"type": "ready", "screen": True}, tv)      # the screen can move things along
+        self.call(path, {"type": "ready", "screen": True}, tv, status=403)      # nor the next round
+        self.call(path, {"type": "ready"}, a)
+        self.app.online[code] = {g.players[0]["id"]}
+        with self.app.lock:
+            self.app.tick_game(g, time.time(), {g.players[0]["id"]})    # someone away counts as not ready
+        self.assertEqual(g.round, 0)
+        self.call(path, {"type": "autopilot", "seat": 1}, a)
+        with self.app.lock:
+            self.app.tick_game(g, time.time(), {g.players[0]["id"]})    # until the computer plays for them
         self.assertEqual(g.round, 1)
         with self.app.lock:
             while g.status != "finished":
@@ -385,6 +407,31 @@ class ServerTest(unittest.TestCase):
         self.assertIn(again, self.app.games)                        # still waiting on the screen
         small = self.call("/api/games", {}, a)["code"]
         self.call("/api/games/%s?v=0&screen=1" % small, token=b, status=403)
+
+    def test_who_a_big_screen_game_waits_for(self):
+        tv, a, b = self.guest("TV"), self.guest("Ann"), self.guest("Bob")
+        path = "/api/games/" + self.call("/api/games", {"big": True}, tv)["code"]
+        g = self.app.games[path[-5:]]
+        screen = lambda **body: self.call(path, dict(body, screen=True), tv)
+        self.call(path, {"type": "join"}, a)
+        self.call(path, {"type": "ready"}, a, status=400)           # nobody to play with yet
+        self.call(path, {"type": "join"}, b)
+        self.call(path, {"type": "ready"}, a)
+        self.call(path, {"type": "leave"}, b)
+        self.assertEqual((g.status, g.players[0]["ready"]), ("lobby", False))
+        screen(type="addBot")
+        self.assertEqual(g.status, "lobby")
+        self.call(path, {"type": "join"}, b)
+        self.call(path, {"type": "ready"}, a)
+        screen(type="kick", seat=2)                                 # the only one they were waiting for
+        self.assertEqual(g.status, "playing")
+        path = "/api/games/" + self.call("/api/games", {"big": True}, tv)["code"]
+        screen(type="addBot")
+        screen(type="addBot")
+        screen(type="start")                                        # only computers, so nobody to ask
+        self.assertEqual(self.app.games[path[-5:]].status, "playing")
+        small, (a, b) = self.table()
+        self.call("/api/games/" + small, {"type": "ready"}, a)      # not over: changes nothing
 
     def play_out(self, code, tokens):
         for _ in range(600):

@@ -12,6 +12,7 @@ const FILES = `./ app.js app.webmanifest art.js engine.js fancy.css index.html q
   fx-cartall0.webp fx-cartall1.webp fx-cartall2.webp fx-cartall3.webp fx-cartall4.webp fx-cartall5.webp fx-cartall6.webp fx-cartall7.webp fx-cartall8.webp fx-cartall9.webp fx-cartall10.webp
   fx-loco0.webp fx-loco1.webp fx-loco2.webp fx-loco3.webp fx-loco4.webp fx-loco5.webp fx-loco6.webp fx-loco7.webp fx-loco8.webp
   fx-loco9.webp fx-loco10.webp fx-logo.webp fx-pips.webp fx-planks.webp fx-puff.webp fx-siding1.webp fx-siding2.webp fx-siding3.webp
+  fx-siding4.webp fx-siding5.webp fx-siding6.webp fx-siding7.webp fx-siding8.webp fx-siding9.webp
   fx-smoke.webp fx-stop.webp fx-tile.webp fx-tileflat.webp fx-tower.webp fx-track.webp`.split(/\s+/);
 
 addEventListener("install", e => {

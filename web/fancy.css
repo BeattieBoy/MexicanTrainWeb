@@ -72,6 +72,8 @@
 .fancy .loco{--u:var(--s);position:relative;width:calc(var(--u)*5.7);height:calc(var(--u)*2.750);background:0 0/100% 100% no-repeat;margin:0}
 .fancy .seats .loco{--u:18.240px;width:104px;height:50px}
 .floco b{position:absolute;left:calc(var(--u)*4.425);top:calc(var(--u)*1.492);width:calc(var(--u)*.650);height:calc(var(--u)*.440);display:grid;place-items:center;font:700 calc(var(--u)*.460)/1 var(--sign);color:#7c1a10}
+/* Points so far, on the panel under the cab windows */
+.floco .score{z-index:3;left:calc(var(--u)*2.885);top:calc(var(--u)*1.664);width:calc(var(--u)*.656);height:calc(var(--u)*.250);background:#f7ecd0;font-size:calc(var(--u)*.325);line-height:calc(var(--u)*.250)}
 .puff{position:absolute;left:calc(var(--u)*.550);top:calc(var(--u)*-.350);width:calc(var(--u)*.8);height:calc(var(--u)*.8);background:url(fx-puff.webp) center/contain no-repeat;opacity:0}
 .active .puff,.departing .puff{animation:chuff 2.4s linear infinite}
 .active .puff:nth-child(2),.departing .puff:nth-child(2){animation-delay:.8s}

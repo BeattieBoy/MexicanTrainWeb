@@ -59,7 +59,7 @@ for n, side in (("endright", 0), ("endleft", -1)):   # the end of a line fades i
     save(n, a)
 for n in ("car", "car2"):                           # paint.py makes one of each per train from these
     save(n, sprite(n), 95, path=os.path.join(os.path.dirname(os.path.abspath(__file__)), n + ".webp"))
-for n in ("siding1", "siding2", "siding3"):
+for n in ["siding%d" % k for k in range(1, 10)]:
     save(n, sprite(n, 0), 80)
 save("track", sprite("track", 0), 84)
 save("logo", sprite("logo"), 90)

@@ -5,7 +5,7 @@
 const Engine = (() => {
   const COLORS = 10, HORNS = 10, SETS = { 6: 3, 9: 5, 12: 7, 15: 9 }, OVERTIME = 10;
   const DEFAULT_RULES = {
-    maxPip: 12, rounds: 0, handSize: 0, splits: "none", mexicanOpens: "lap", ownTrainFirst: false,
+    maxPip: 12, rounds: 0, firstDouble: -1, handSize: 0, splits: "none", mexicanOpens: "lap", ownTrainFirst: false,
     longFirstTurn: false, coverDoubles: true, chainDoubles: false, finishOnDouble: false, mustPlay: true,
     drawUntil: false, showMoves: false, autoArrange: false, doubleBlank: 0, clock: "none", turnSeconds: 60, gameMinutes: 10,
   };
@@ -45,13 +45,14 @@ const Engine = (() => {
     }
     rules.rounds = clamp(0, rules.maxPip + 1, rules.rounds);
     rules.handSize = clamp(0, 30, rules.handSize);
+    if (rules.firstDouble < -2 || rules.firstDouble > rules.maxPip) rules.firstDouble = -1;       // not in this set
     return rules;
   }
 
   class Game {
     constructor(code, host, rules) {
       Object.assign(this, {
-        code, host, rules: cleanRules(rules), big: false, status: "lobby", players: [], round: 0, engine: 0, boneyard: [],
+        code, host, rules: cleanRules(rules), big: false, status: "lobby", players: [], round: 0, engine: 0, engines: [], boneyard: [],
         trains: [], turn: 0, turn_no: 0, drawn: false, plays: 0, extra: false, long_run: false, doubles: [],
         passes: 0, last_play: null, round_winner: null, next_code: null, log: [], version: 1, turn_left: 0,
       });
@@ -114,7 +115,7 @@ const Engine = (() => {
     start() {
       if (this.status !== "lobby") throw new RuleError("The game has already started");
       if (this.players.length < 2) throw new RuleError("You need at least 2 players. Add a computer player?");
-      this.round = 0;
+      this.round = 0; this.engines = [];
       for (const p of this.players) p.bank = this.rules.gameMinutes * 60;
       this.deal();
     }
@@ -125,7 +126,12 @@ const Engine = (() => {
     get me() { return this.players[this.turn]; }
     deal() {
       const n = this.players.length, top = this.rules.maxPip;
-      this.engine = top - this.round;
+      const first = this.rules.firstDouble;
+      if (first === -2) {
+        const free = Array.from({ length: top + 1 }, (_, d) => d).filter(d => !this.engines.includes(d));
+        this.engine = free[Math.floor(env.random() * free.length)];
+      } else this.engine = ((first < 0 ? top : first) - this.round + top + 1) % (top + 1);
+      this.engines = [...this.engines, this.engine];
       const tiles = fullSet(top).filter(t => t !== tile(this.engine, this.engine));
       for (let i = tiles.length - 1; i > 0; i--) {
         const j = Math.floor(env.random() * (i + 1));

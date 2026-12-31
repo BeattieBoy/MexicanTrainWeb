@@ -331,6 +331,31 @@ class HornsTest(unittest.TestCase):
             g.add_player("p%d" % i, "P%d" % i, bot=i > 1)
         return g
 
+    def test_starting_tile(self):
+        def engines(rules):
+            g = Game("TEST", "p0", dict(rules, maxPip=6))
+            for i in range(2):
+                g.add_player("p%d" % i, "P%d" % i)
+            g.start()
+            seen = [g.engine]
+            while True:
+                dealt = [t for p in g.players for t in p["hand"]] + g.boneyard
+                self.assertEqual(sorted(dealt + [tile(g.engine, g.engine)]), sorted(full_set(6)))
+                g.end_round(0)
+                if g.status == "finished":
+                    return seen
+                g = Game.from_dict(json.loads(json.dumps(g.to_dict())))
+                g.next_round()
+                seen.append(g.engine)
+        self.assertEqual(engines({}), [6, 5, 4, 3, 2, 1, 0])
+        self.assertEqual(engines({"firstDouble": 2}), [2, 1, 0, 6, 5, 4, 3])
+        self.assertEqual(engines({"firstDouble": 0, "rounds": 3}), [0, 6, 5])
+        drawn = [engines({"firstDouble": -2}) for _ in range(20)]
+        self.assertTrue(all(sorted(d) == list(range(7)) for d in drawn))    # every double once
+        self.assertGreater(len({d[0] for d in drawn}), 1)
+        self.assertEqual(clean_rules({"firstDouble": 9, "maxPip": 6})["firstDouble"], -1)
+        self.assertEqual(clean_rules({"firstDouble": -7})["firstDouble"], -1)
+
     def test_everyone_gets_their_own_horn_by_chance(self):
         firsts = set()
         for _ in range(60):

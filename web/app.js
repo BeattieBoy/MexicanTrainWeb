@@ -440,7 +440,7 @@ function helpSheet() {
   const line = (...tiles) => h("div", { class: "left demo", role: "img", "aria-label": "Example train: " + tiles.map(t => t.join(" ")).join(", then ") }, tiles.map(([a, b]) => art(tileArt(a, b, true, numbers))));
   const part = (title, ...text) => [h("h3", {}, title), ...text.map(t => typeof t === "string" ? h("p", {}, t) : t)];
   return sheet(h("h2", {}, "How to play"),
-    h("p", {}, "Empty your hand by adding dominoes to trains. When someone runs out, everyone else scores the dots they still hold. After the last round, the lowest total wins."),
+    h("p", {}, "Empty your hand by adding dominoes to trains. When someone runs out, everyone else scores the dots they still hold. After the last round, the lowest total wins. From the second round on, each player's total so far is on the cab of their locomotive."),
     part("Building a train", "Every train starts from the engine, a double that changes each round. Each domino must match the number at the end of the train. That number is on the round badge.",
       line([12, 5], [5, 9], [9, 2])),
     part("Your turn", "Play one domino on your own train, on the Mexican Train, or on anyone's train that is open.",
@@ -568,7 +568,8 @@ function scoreTable(players, isYou) {
 /* ---------- rules ---------- */
 const RULES = [
   ["maxPip", "Domino set", "", [[6, "Double-6 (2–3 players)"], [9, "Double-9 (2–5)"], [12, "Double-12 (2–7)"], [15, "Double-15 (2–9)"]]],
-  ["rounds", "Length", "Each round starts from the next lower double", [[0, "Every double"], [1, "1 round"], [3, "3 rounds"], [5, "5 rounds"], [7, "7 rounds"], [10, "10 rounds"]]],
+  ["rounds", "Length", "", [[0, "Every double"], [1, "1 round"], [3, "3 rounds"], [5, "5 rounds"], [7, "7 rounds"], [10, "10 rounds"]]],
+  ["firstDouble", "Starting double", "Each round moves on to the next lower double, and from the double blank back to the highest. Random never repeats one", r => [[-1, `Highest: double ${r.maxPip}`], [-2, "Random every round"], ...Array.from({ length: r.maxPip }, (_, n) => r.maxPip - 1 - n).map(d => [d, d ? "Double " + d : "Double blank"])]],
   ["mexicanOpens", "Mexican Train opens", "When anyone may start playing on it", [["start", "Right away, even in round 1"], ["lap", "After everyone's first turn"], ["round2", "From round 2 on"]]],
   ["splits", "Splits", "Where a covered double can take a second branch, forking the train in two", [["none", "Not allowed"], ["mexican", "Mexican Train only"], ["all", "Every train"]]],
   ["longFirstTurn", "Long first turn", "Lay as many tiles as you can when you start your own train"],
@@ -596,6 +597,7 @@ function rulesForm(rules, edit) {
     });
   };
   return RULES.filter(r => !r[4] || r[4](rules)).map(([key, label, help, options]) => {
+    if (typeof options === "function") options = options(rules);
     const id = "rule-" + key, most = Math.floor(((rules.maxPip + 1) * (rules.maxPip + 2) / 2 - 1) / Math.max(1, G.players.length));
     if (key === "handSize" && rules.handSize > most) help = `This set only has enough for ${most} each with ${G.players.length} players`;
     const control = options
@@ -715,7 +717,11 @@ function receive(next) {
 
   if (bigScreen && G.nextCode) return go("#/s/" + G.nextCode);          // follow everyone to the rematch
   const pocket = G.big && !bigScreen;
-  if (G.status === "lobby") return renderLobby();
+  if (G.status === "lobby") {
+    const was = prev && prev.code === G.code && prev.players[prev.you], mine = G.players[G.you];
+    if (was && mine && was.ready && !mine.ready && JSON.stringify(prev.rules) !== JSON.stringify(G.rules)) toast("The house rules changed, so say you're ready again");
+    return renderLobby();
+  }
   const mine = G.turn === G.you && G.status === "playing";
   const wasMine = prev && prev.turn === prev.you && prev.status === "playing";
   if (prev && prev.round === G.round && prev.status === "playing" && !pocket) {
@@ -792,12 +798,20 @@ function nameSheet() {
   name.focus(); name.select();
 }
 let lobbyRules = "";
+// Who a Big Screen game is still waiting for, before it starts and between rounds.
+const unready = () => G.players.filter(p => !p.bot && !p.auto && !p.ready).map(p => p.name);
+const listed = names => names.length < 2 ? names.join("") : names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+function readyButton() {
+  const mine = G.players[G.you], alone = G.players.length < 2, late = unready();
+  return [h("p", {}, alone ? "You need at least one more player." : mine.ready ? `You're ready. Waiting for ${listed(late)}.` : "The game starts once everyone is ready."),
+    h("button", { id: "ready", class: "btn" + (mine.ready ? " plain" : ""), disabled: alone, onclick: guard(() => act("ready", { ready: !mine.ready })) }, mine.ready ? "Wait, I'm not ready" : "I'm ready")];
+}
 function renderLobby() {
   const open = document.activeElement, keep = open && open.matches(".rule select") && lobbyRules === JSON.stringify(G.rules);
   lobbyRules = JSON.stringify(G.rules);
   const host = G.isHost, pocket = G.big && !bigScreen, url = inviteUrl();
   const message = `Join my Mexican Train game! Code ${G.code}: ${url}`;
-  const offline = /\/\/127\./.test(url), waitingFor = G.players[G.host], missing = waitingFor && !waitingFor.online;
+  const offline = /\/\/127\./.test(url), waitingFor = G.players[G.host], late = unready(), missing = waitingFor && !waitingFor.online;
   const page = h("main", { class: "page" },
     h("nav", { class: "topbar" }, h("b", {}, bigScreen ? "Scan the code to climb aboard" : solo ? "Getting up steam" : "Now boarding"),
       bigScreen ? h("div", { class: "row" }, document.fullscreenEnabled && h("button", { id: "screen-full", class: "btn small plain", onclick: toggleFull }, fullLabel()), h("button", { class: "btn small plain", onclick: () => go("#/") }, "Back to station"), host && h("button", { class: "btn small plain", onclick: () => askEnd(G.code, true, () => { toast("Game ended"); goHome(); }) }, "End game"))
@@ -812,13 +826,14 @@ function renderLobby() {
     h("div", { class: "cols" },
       h("section", { class: "card" }, h("h2", {}, `Players (${G.players.length} of ${G.maxPlayers})`),
         h("ul", { class: "seats" }, G.players.map((p, i) => h("li", {}, art(locoArt(colorOf(i), i + 1)),
-          h("span", { class: "grow" }, h("b", {}, p.name), h("br"), h("span", { class: "muted" }, [i === G.host && "Host", p.bot && "Computer", i === G.you && "You", !p.online && "Away"].filter(Boolean).join(", ") || "Ready")),
+          h("span", { class: "grow" }, h("b", {}, p.name), h("br"), h("span", { class: "muted" }, [i === G.host && "Host", p.bot && "Computer", i === G.you && "You", !p.online && "Away"].filter(Boolean).join(", ") || (G.big ? "Aboard" : "Ready"))),
+          G.big && !p.bot && h("span", { class: "lamp" + (p.ready ? " go" : "") }, p.ready ? "Ready" : "Not ready"),
           i === G.you && h("button", { id: "rename", class: "link", onclick: nameSheet }, "Change name"),
           host && !pocket && i !== G.you && h("button", { class: "link", onclick: guard(() => act("kick", { seat: i })) }, "Remove")))),
         !G.players.length && h("p", {}, "Nobody yet. Point a phone camera at the code, or open the address and pick a name."),
         !bigScreen && [h("p", { class: "muted" }, "Pick your train color and horn now: once the game starts, they stay."), h("h3", {}, "Your train color"), colorPicker(), h("h3", {}, "Your horn"), h("p", { class: "muted" }, "It sounds when your turn comes, and when you win. Tap to listen."), hornPicker()],
-        pocket ? [h("p", {}, "The trains run on the big screen. This phone holds your dominoes."), h("button", { class: "btn", disabled: G.players.length < 2, onclick: guard(() => act("start")) }, "Everyone's here: start")] : host ? h("div", { class: "row" },
-          h("button", { class: "btn", disabled: G.players.length < 2, onclick: guard(() => act("start")) }, "All aboard: start"),
+        pocket ? [h("p", {}, "The trains run on the big screen. This phone holds your dominoes."), readyButton()] : host ? h("div", { class: "row" },
+          G.big && G.players.some(p => !p.bot) ? h("p", { class: "aboard" }, G.players.length < 2 ? "You need at least one more player." : `The game starts once everyone is ready. Waiting for ${listed(late)}.`) : h("button", { class: "btn", disabled: G.players.length < 2, onclick: guard(() => act("start")) }, "All aboard: start"),
           h("button", { class: "btn plain", disabled: G.players.length >= G.maxPlayers, onclick: guard(() => act("addBot")) }, "Add computer player"))
           : missing ? [h("p", {}, `${waitingFor.name}, the host, isn't here right now. You can wait, or start without them.`), h("button", { class: "btn", disabled: !G.canStart, onclick: guard(() => act("start")) }, "All aboard: start")]
           : h("p", {}, G.big ? "Waiting for everyone to climb aboard." : `Waiting for ${waitingFor.name} to start the game.`)),
@@ -946,7 +961,7 @@ function trackRow(i) {
       if (!next.length) { out.push(need(k, n.out), railEnd()); break; }
       if (split && d) {
         const below = next.length === 2 ? rowsOf(next[1]) : 1;            // how far up the siding climbs
-        out.push(h("div", { class: "fork", style: `--k:${below}` }, h("i", { class: "siding", style: `background-image:url(fx-siding${Math.min(below, 3)}.webp)` }), h("div", { class: "branch" }, chain(next[0])),
+        out.push(h("div", { class: "fork", style: `--k:${below}` }, h("i", { class: "siding", style: `background-image:url(fx-siding${Math.min(below, 9)}.webp)` }), h("div", { class: "branch" }, chain(next[0])),
           h("div", { class: "branch" }, h("div", { class: "lead on-rail" }), next.length === 2 ? chain(next[1]) : [need(k, n.out), railEnd()])));
         break;
       }
@@ -972,7 +987,7 @@ function trackRow(i) {
       p && p.auto && h("span", { class: "tag" }, "on autopilot"),
       away && (!bigScreen || G.isHost) && h("button", { class: "btn small brass away", onclick: e => { e.stopPropagation(); guard(() => act("autopilot", { seat: i }))(); } }, "Away: let computer play")),
     mex && G.boneyard > 0 && h("div", { class: "flags", role: "img", "aria-label": `${plural(G.boneyard, "tile")} left in the boneyard`, style: `--n:${G.boneyard}` }),
-    h("div", { class: "line" }, art(signalArt(open || leaving), "post"), h("div", { class: "run" }, h("div", { class: "on-rail" }, art(locoArt(mex ? MEXICAN_COLOR : colorOf(i), G.engine, mex, venting(i) ? Date.now() - vented[i] : null))),
+    h("div", { class: "line" }, art(signalArt(open || leaving), "post"), h("div", { class: "run" }, h("div", { class: "on-rail" }, art(locoArt(mex ? MEXICAN_COLOR : colorOf(i), G.engine, mex, venting(i) ? Date.now() - vented[i] : null, p && p.scores.length ? p.total : null))),
       kids[-1] ? chain(kids[-1][0]) : [need(-1, G.engine), railEnd()], h("div", { class: "land" }))),
     h("i", { class: "bumper left" }), h("i", { class: "bumper right" }));
   return row;
@@ -1429,6 +1444,11 @@ function resizeTrains(was, now) {
     if (!old) continue;
     const dx = old.line.box.left - row.line.box.left, dy = old.line.box.bottom - row.line.box.bottom, zoom = old.loco.box.width / row.loco.box.width;
     last = move(row.line.el.parentElement, "0 0", dx, dy, 1);
+    // Anything that moves is drawn as one layer, so a long train's own patches of ground would cover its rails
+    // and barriers. They stay hidden until it stops: the yard's ground behind them looks the same.
+    const bare = (el, pseudoElement) => el.animate({ opacity: [0, 0] }, { ...timing, pseudoElement });
+    bare(row.line.el.querySelector(".land"), "::after");
+    row.line.el.parentElement.querySelectorAll(".bumper").forEach(b => bare(b, "::before"));
     move(row.loco.el.closest(".run"), "0 100%", old.loco.box.left - row.loco.box.left - dx, 0, zoom);
     for (const [k, { el, box }] of Object.entries(row)) {
       if (k === "line" || k === "loco" || !old[k] || !box.width || !old[k].box.width) continue;
@@ -1720,21 +1740,24 @@ function menuSheet() {
 function roundSheet() {
   const done = G.status === "finished", me_ = G.players[G.you];
   const winners = G.winners.map(i => i === G.you ? "You" : G.players[i].name);
-  const waiting = G.players.filter(p => !p.bot && !p.auto && p.online && !p.ready).map(p => p.name);
+  const waiting = G.big ? unready() : G.players.filter(p => !p.bot && !p.auto && p.online && !p.ready).map(p => p.name);
+  const gone = done || !G.big ? [] : G.players.flatMap((p, i) => p.bot || p.auto || p.online || p.ready ? [] : [i]);      // someone has to be able to move on
+  const next = G.rules.firstDouble === -2 ? "a random double" : "double " + (G.engine + G.rules.maxPip) % (G.rules.maxPip + 1);
   const s = sheet(
     h("h2", {}, done ? `${winners.join(" and ")} ${winners.length > 1 || winners[0] === "You" ? "win" : "wins"} the game!` : statusText()),
-    h("p", { class: "muted" }, done ? `The end of the line, after ${plural(G.rounds, "stop")}. Lowest total wins.` : `Stop ${G.round + 1} of ${G.rounds}. Next engine: double ${G.engine - 1}.`),
+    h("p", { class: "muted" }, done ? `The end of the line, after ${plural(G.rounds, "stop")}. Lowest total wins.` : `Stop ${G.round + 1} of ${G.rounds}. Next engine: ${next}.`),
     h("div", { class: "scroll" }, h("table", { class: "results" }, h("tr", {}, ["Player", "This round", "Total", "Left in hand"].map(t => h("th", { scope: "col" }, t))),
       G.players.map((p, i) => [p, i]).sort((a, b) => a[0].total - b[0].total).map(([p, i]) => h("tr", { class: i === G.you ? "you" : null },
         h("td", {}, p.name), h("td", {}, p.scores[p.scores.length - 1]), h("td", {}, h("b", {}, p.total)),
         h("td", { class: p.hand.length ? null : "none" }, h("div", { class: "left" }, p.hand.map(t => art(tileArt(lo(t), hi(t), true, numbers))))))))),
     G.rounds > 1 && G.round > 0 && h("details", {}, h("summary", {}, "All rounds"), scoreTable(G.players, i => i === G.you)),
+    gone.length > 0 && h("div", { class: "gone" }, gone.map(i => h("button", { class: "btn small brass", onclick: guard(() => act("autopilot", { seat: i })) }, `${G.players[i].name} is away: let computer play`))),
     h("div", { class: "foot" }, closeBtn(G.big && !bigScreen ? "Close" : "See the table"),
       done && h("button", { id: "station", class: "btn plain", onclick: () => go("#/") }, "Back to station"),
       done && (!bigScreen || G.isHost) && h("button", { class: "btn", onclick: guard(async () => go((bigScreen ? "#/s/" : "#/g/") + (await act("rematch")).code)) }, G.nextCode ? "Join the rematch" : "Play again"),
-      !done && bigScreen && h("span", { class: "muted", style: "margin:auto auto auto 0" }, waiting.length ? `Waiting for ${waiting.join(", ")}` : ""),
-      !done && bigScreen && G.isHost && h("button", { class: "btn", onclick: guard(() => act("ready")) }, "Next stop now"),
-      !done && !bigScreen && h("button", { id: "ready", class: "btn", disabled: me_.ready, onclick: guard(() => act("ready")) }, me_.ready ? `Waiting for ${waiting.join(", ") || "the others"}` : "Next stop")));
+      !done && bigScreen && h("span", { class: "muted", style: "margin:auto auto auto 0" }, waiting.length ? `Waiting for ${listed(waiting)} to be ready` : ""),
+      !done && bigScreen && G.isHost && G.players.every(p => p.bot || p.auto) && h("button", { class: "btn", onclick: guard(() => act("ready")) }, "Next stop"),
+      !done && !bigScreen && h("button", { id: "ready", class: "btn", disabled: me_.ready, onclick: guard(() => act("ready")) }, me_.ready ? `Waiting for ${listed(waiting) || "the others"}` : G.big ? "I'm ready" : "Next stop")));
   s.firstChild.classList.add("round-sheet");
   resultsSeen = resultsKey();
   return s;

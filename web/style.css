@@ -73,6 +73,12 @@ button.ticket:hover{background:#fff6df}
 .seats{list-style:none;margin:0 0 14px;padding:0}
 .seats li{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid #d8c69c;min-height:52px}
 .seats .loco{width:62px;flex:none}
+.lamp{display:inline-flex;align-items:center;gap:7px;white-space:nowrap;font-weight:700;color:#8a2a1c}
+.lamp::before{content:"";width:13px;height:13px;border-radius:50%;border:2px solid #2b1a10;background:radial-gradient(circle at 35% 30%,#ffb3a0,#c22a18 60%)}
+.lamp.go{color:#1b6237}
+.lamp.go::before{background:radial-gradient(circle at 35% 30%,#d6ffd9,#25a052 60%);box-shadow:0 0 7px #35c96a}
+.aboard{flex:1 1 100%;margin:0}
+.gone{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .colors{display:grid;grid-template-columns:repeat(5,44px);gap:8px;margin:8px 0 18px}
 .swatch{width:44px;height:44px;padding:0;border:2px solid #0004;border-radius:50%;background:radial-gradient(circle at 34% 28%,#ffffff8c,#fff0 42%),var(--c);color:#fff;font-weight:800;font-size:18px;text-shadow:0 1px 2px #000a;box-shadow:0 2px 4px #0005}
 .swatch:hover:not(:disabled){filter:brightness(1.12)}

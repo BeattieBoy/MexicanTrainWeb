@@ -45,7 +45,12 @@ For a group in one room: on a TV or computer, choose **Big Screen game** on the 
 device shows all the trains, sized to fit the players. Everyone else scans the code with a phone,
 which shows only their own dominoes and the number their own train needs next. Tap a domino to
 choose a train for it, or **See all trains** to look around without leaving your seat. The screen isn't a player,
-and nobody's dominoes appear on it until the round is over.
+and nobody's dominoes appear on it until the round is over. In full screen, the mouse pointer hides when
+it isn't being used.
+
+The game starts once everyone has tapped **I'm ready** on their phone, and so does each round after
+that: no one can do it for the others. Changing the house rules means everyone says so again. If
+someone has gone, remove them before the start, or let the computer play for them later.
 
 ## Install it on a phone or tablet
 
@@ -100,6 +105,7 @@ The host sets these before the game starts.
 | --- | --- |
 | Domino set: double-6 (up to 3 players), 9 (5), 12 (7) or 15 (9). The Mexican Train counts as one more | Double-12 |
 | Length: every double, or 1 to 10 rounds | Every double |
+| Starting double: the highest, a double you pick, or a random one every round. After the first round each engine is one double lower, and the highest follows the double blank. Random never repeats one | Highest double |
 | Mexican Train opens: right away / after everyone's first turn / from round 2 | After everyone's first turn |
 | Splits: a covered double can take a second branch, forking the train. Not allowed / Mexican Train only / every train | Not allowed |
 | Long first turn: lay as many tiles as you can when starting your train | Off |

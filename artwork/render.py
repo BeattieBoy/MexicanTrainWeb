@@ -100,7 +100,7 @@ def siding(k):
     print("SWITCH", k, "length %.4f" % long)            # fancy.css uses 4.013 + 1.1691k
     switch(rise * 2, 3.3)
     catcher()
-    shoot(out("siding%d" % k), -.2, long + .4, -.6, rise + .62, PX)
+    shoot(out("siding%d" % k), -.2, long + .4, -.6, rise + .62, PX if k < 4 else 72)         # taller ones only appear on small trains
 
 
 def buffers():

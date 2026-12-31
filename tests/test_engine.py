@@ -78,6 +78,7 @@ def run_js(source):
 def random_rules(rnd):
     rules = {k: rnd.random() < .5 for k, v in game.DEFAULT_RULES.items() if isinstance(v, bool)}
     rules.update({k: rnd.choice(v) for k, v in game.CHOICES.items()})
+    rules["firstDouble"] = rnd.randrange(-2, rules["maxPip"] + 1)
     rules["rounds"], rules["handSize"] = rnd.choice([1, 2, 3]), rnd.choice([0, 0, 5, 7, 30])
     return rules
 

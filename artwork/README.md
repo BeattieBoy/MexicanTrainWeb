@@ -15,7 +15,7 @@ Python with `pillow` and `numpy`. `LOGO_FONT` is the path to `AlfaSlabOne-Regula
 ```sh
 export LOGO_FONT=/path/to/AlfaSlabOne-Regular.ttf
 blender -b -P artwork/render.py -- renders loco0 loco1 loco2 loco3 loco4 loco5 loco6 loco7 loco8 loco9 loco10
-blender -b -P artwork/render.py -- renders cars tiles faces signals buffers props track siding1 siding2 siding3 ground planks logo hero
+blender -b -P artwork/render.py -- renders cars tiles faces signals buffers props track siding1 siding2 siding3 siding4 siding5 siding6 siding7 siding8 siding9 ground planks logo hero
 python3 artwork/pack.py renders web
 python3 artwork/paint.py web
 for n in depot endleft endright; do cp web/fx-$n.webp artwork/$n.webp; done     # straight after pack.py

@@ -13,6 +13,7 @@ SETS = {6: 3, 9: 5, 12: 7, 15: 9}           # highest pip -> most players; the M
 DEFAULT_RULES = {
     "maxPip": 12,            # 6, 9, 12, 15
     "rounds": 0,             # 0 = one round per double in the set
+    "firstDouble": -1,       # the first engine: -1 = highest double, -2 = random every round, or 0 to maxPip
     "handSize": 0,           # 0 = automatic from player count
     "splits": "none",        # where a covered double may take a second branch: "none" | "mexican" | "all"
     "mexicanOpens": "lap",   # "start" | "lap" (after everyone's first turn) | "round2"
@@ -57,6 +58,8 @@ def clean_rules(raw):
         rules[key] = value
     rules["rounds"] = max(0, min(rules["maxPip"] + 1, rules["rounds"]))
     rules["handSize"] = max(0, min(30, rules["handSize"]))
+    if not -2 <= rules["firstDouble"] <= rules["maxPip"]:      # not in this set
+        rules["firstDouble"] = -1
     return rules
 
 
@@ -96,6 +99,7 @@ class Game:
         self.players = []
         self.round = 0
         self.engine = 0
+        self.engines = []               # the doubles used so far
         self.boneyard = []
         self.trains = []                # one per player, then the Mexican Train
         self.turn = 0
@@ -210,9 +214,22 @@ class Game:
         self.touch()
 
     def can_start(self, pid, online=()):
-        """In a Big Screen game anyone aboard may start. Otherwise the host, or anyone if the host is gone."""
-        return (self.status == "lobby" and len(self.players) >= 2 and
-                (self.big or pid == self.host or (self.index(pid) >= 0 and self.host not in online)))
+        """The host, or anyone if the host is gone. A Big Screen game starts by itself once everyone is
+        ready, so there it takes a table of only computer players."""
+        if self.status != "lobby" or len(self.players) < 2:
+            return False
+        if self.big:
+            return pid == self.host and all(p["bot"] for p in self.players)
+        return pid == self.host or (self.index(pid) >= 0 and self.host not in online)
+
+    def all_ready(self):
+        """Whether everyone aboard, apart from the computer, has said so."""
+        people = [p for p in self.players if not p["bot"] and not p["auto"]]
+        return bool(people) and all(p["ready"] for p in people)
+
+    def unready(self):
+        for p in self.players:
+            p["ready"] = False
 
     def can_end(self, pid, online=()):
         """The host may close a game for good; so may anyone once the host has walked away."""
@@ -239,7 +256,7 @@ class Game:
             raise RuleError("The game has already started")
         if len(self.players) < 2:
             raise RuleError("You need at least 2 players. Add a computer player?")
-        self.round = 0
+        self.round, self.engines = 0, []
         for p in self.players:
             p["bank"] = self.rules["gameMinutes"] * 60.0
         self.deal()
@@ -255,7 +272,12 @@ class Game:
 
     def deal(self):
         n, top = len(self.players), self.rules["maxPip"]
-        self.engine = top - self.round
+        first = self.rules["firstDouble"]
+        if first == -2:
+            self.engine = random.choice([d for d in range(top + 1) if d not in self.engines])
+        else:                               # one lower each round, and from the double blank back to the top
+            self.engine = ((top if first < 0 else first) - self.round) % (top + 1)
+        self.engines = self.engines + [self.engine]
         tiles = [t for t in full_set(top) if t != tile(self.engine, self.engine)]
         random.shuffle(tiles)
         size = self.rules["handSize"] or auto_hand(top, n)

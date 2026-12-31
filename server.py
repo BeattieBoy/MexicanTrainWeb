@@ -341,7 +341,17 @@ class App:
                 self.store.run("UPDATE users SET name=? WHERE id=?", name, uid)
             game.rename(uid, name)
         elif kind == "ready":
-            if game.status == "roundEnd" and pi < 0:
+            if game.status == "lobby":
+                if not game.big or pi < 0:
+                    raise Problem(400, "Only players in a Big Screen game say they're ready")
+                if len(game.players) < 2:
+                    raise Problem(400, "You need at least 2 players")
+                game.players[pi]["ready"] = body.get("ready") is not False
+                game.touch()
+                self.all_aboard(game)
+            elif game.status == "roundEnd" and pi < 0:
+                if any(not p["bot"] and not p["auto"] for p in game.players):
+                    raise Problem(403, "The next round starts when everyone is ready")
                 game.next_round()
             elif game.status == "roundEnd":
                 game.players[pi]["ready"] = True
@@ -349,7 +359,10 @@ class App:
                 self.advance(game)
         elif kind == "rules":
             lobby_host()
+            before = game.rules
             game.set_rules(body.get("rules"))
+            if game.rules != before:
+                game.unready()              # they said so to the old rules
         elif kind == "addBot":
             lobby_host()
             self.add_bot(game)
@@ -359,10 +372,11 @@ class App:
             if not 0 <= seat < len(game.players) or seat == pi:
                 raise Problem(400, "No such seat")
             game.remove_player(game.players[seat]["id"])
+            self.all_aboard(game)           # the others may have been waiting for them
         elif kind == "start":
             if game.status == "lobby" and len(game.players) >= 2 and not game.can_start(
                     uid, self.online.get(game.code, ())):
-                raise Problem(403, "Only the host can start the game")
+                raise Problem(403, "The game starts when everyone is ready" if game.big else "Only the host can start the game")
             game.start()
         elif kind == "autopilot":           # let the computer play for someone who dropped out
             seat = number("seat")
@@ -388,6 +402,7 @@ class App:
                 game.remove_player(uid)
                 if game.host is None:
                     self.delete(game.code)
+                self.all_aboard(game)
             elif game.status != "finished":
                 game.players[pi]["auto"] = True
                 game.touch()
@@ -436,11 +451,21 @@ class App:
         self.online.pop(code, None)
         self.dirty.add(code)
 
+    @staticmethod
+    def all_aboard(game):
+        """Start a Big Screen game once everyone aboard is ready. Nobody can do it for them."""
+        if game.big and game.status == "lobby":
+            if len(game.players) < 2:
+                game.unready()              # or the next to join would set it off
+            elif game.all_ready():
+                game.start()
+
     def advance(self, game):
-        """Deal the next round once everyone who is still here is ready."""
+        """Deal the next round once everyone is ready: in a Big Screen game really everyone, otherwise
+        those who are still here."""
         here = [p for p in game.players if not p["bot"] and not p["auto"]
                 and (p["ready"] or p["id"] in self.online.get(game.code, ()))]
-        if here and all(p["ready"] for p in here):
+        if game.all_ready() if game.big else here and all(p["ready"] for p in here):
             game.next_round()
             self.after(game)
 
